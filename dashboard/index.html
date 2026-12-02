@@ -167,8 +167,10 @@ const locList = s => String(s || '').split(',').map(x => x.trim()).filter(Boolea
 // machine label: "F-01" (block-MC) as it is; an old record without block: "MC 01"
 const mcTxt = v => /^[A-Za-z]+-/.test(String(v)) ? String(v) : 'MC ' + v;
 const qcChanged = r => !!(r.opStatus && r.opStatus !== r.lotStatus);
-// Scrap Qty column (2026-12-02): the operator's Scrap Qty when entered, else REJ pcs (same as the Excel SCRAP QTY)
-const scrapQty = r => r.lotStatus === 'REJ' && r.scrapQty !== '' && r.scrapQty != null ? Number(r.scrapQty) || 0 : rejPcs(r);
+// Scrap Qty (2026-12-02) = pcs the operator scrapped (entered on a REJ record); '' when not entered yet.
+// It is NOT REJ pcs (REJ pcs = NG pcs found in the test cut).
+const hasScrapQty = r => r.lotStatus === 'REJ' && r.scrapQty !== '' && r.scrapQty != null;
+const scrapQty = r => hasScrapQty(r) ? Number(r.scrapQty) || 0 : '';
 const rejPcs = r => { const q = Number(r.qty) || 0; if (qcChanged(r)) return r.lotStatus === 'ACC' ? 0 : q;
   return r.dim === 'Fail' ? q : Math.min(q, (Number(r.poroQty) || 0) + (Number(r.unmillQty) || 0)); };
 const statusTag = r => '<span class="tag ' + esc(r.lotStatus) + '">' + esc(r.lotStatus) + '</span>' +
@@ -282,11 +284,11 @@ function render() {
     k('Dimension NG', pct(s.dim, s.n), s.dim + ' fail record(s)', s.dim ? 'bad' : '') +
     k('Waiting to scrap', s.pc, 'of ' + s.rejRec + ' REJ record(s)', s.pc ? 'warn' : 'good');
 
-  const tabs = [['logs', 'Inspection Logs (' + d.records.length + ')'], ['ana', 'Defect & Cavity Analytics'], ['mc', 'Machine Summary']];
+  const tabs = [['logs', 'Inspection Logs (' + d.records.length + ')'], ['ana', 'Defect & Cavity Analytics'], ['mc', 'Machine Summary'], ['scrap', 'Scrap Summary']];
   $('tabs').innerHTML = tabs.map(([t, l]) => '<button class="tab' + (D.tab === t ? ' on' : '') + '" data-t="' + t + '">' + esc(l) + '</button>').join('');
   $('tabs').querySelectorAll('.tab').forEach(b => b.onclick = () => { D.tab = b.dataset.t; render(); });
   $('tabBody').innerHTML = !d.records.length ? '<div class="card empty">No test cut records for this period.</div>'
-    : D.tab === 'logs' ? logsHtml() : D.tab === 'ana' ? analyticsHtml() : machineHtml();
+    : D.tab === 'logs' ? logsHtml() : D.tab === 'ana' ? analyticsHtml() : D.tab === 'scrap' ? scrapHtml() : machineHtml();
   if (D.tab === 'logs' && d.records.length) wireLogs();
 }
 // Inspection Logs opens on REJ records (the ones to look at); "All status" shows everything
@@ -309,7 +311,7 @@ function sorted(list) {
   const key = {
     date: r => r.prodDate + (r.shift === 'Day' ? '0' : '1') + String(mi(r.code)).padStart(3, '0') + r.machine + r.cavity,
     model: r => String(mi(r.code)).padStart(3, '0') + r.code, mc: r => r.machine + r.cavity, cav: r => r.cavity + ' ' + r.machine, qty: r => String(Number(r.qty) || 0).padStart(6, '0'),
-    status: r => r.lotStatus, ng: r => String(scrapQty(r)).padStart(6, '0')
+    status: r => r.lotStatus, ng: r => String(rejPcs(r)).padStart(6, '0'), sq: r => hasScrapQty(r) ? String(scrapQty(r)).padStart(6, '0') : ''
   }[k];
   return list.slice().sort((a, b) => dir * nat(key(a), key(b)));
 }
@@ -330,7 +332,7 @@ function logsHtml() {
       opt('lScrap', 'All scrap status', ['Waiting to scrap', 'Done'], f.scrap || 'All') +
     '</div>' +
     '<div class="tw"><table><tr>' + th('date', 'Date / Shift') + th('model', 'Model') + th('mc', 'MC') + th('cav', 'Cav') + '<th>Lot No / Basket No</th>' +
-      th('qty', 'Qty') + '<th>Porosity</th><th>Unmill</th><th>Dimension</th>' + th('status', 'Status') + '<th>Scrap</th>' + th('ng', 'Scrap Qty') +
+      th('qty', 'Qty') + '<th>Porosity</th><th>Unmill</th><th>Dimension</th>' + th('status', 'Status') + '<th>Scrap</th>' + th('ng', 'REJ pcs') + th('sq', 'Scrap Qty') +
       '<th>Verified</th><th>Operator</th><th></th></tr>' +
     (list.length ? list.slice(0, D.limit).map(r => {
       const ngTxt = (yn, n, locs) => yn === 'Yes' ? '<span class="ng">' + esc(n) + ' pc</span> @ ' + esc(locs) : '<span class="muted">–</span>';
@@ -342,10 +344,11 @@ function logsHtml() {
         '<td>' + (r.dim === 'Fail' ? '<span class="ng">Fail</span>' + (r.dimPts ? ' @ ' + esc(r.dimPts) : '') : r.dim === 'Pass' ? 'Pass' : '<span class="muted">–</span>') + '</td>' +
         '<td>' + statusTag(r) + '</td>' +
         '<td>' + (r.scrapStatus ? '<span class="tag ' + (r.scrapStatus === 'Done' ? 'CLOSED' : 'PEND') + '">' + esc(r.scrapStatus) + '</span>' : '<span class="muted">–</span>') + '</td>' +
-        '<td>' + (scrapQty(r) ? '<span class="ng">' + scrapQty(r) + '</span>' : 0) + '</td>' +
+        '<td>' + (rejPcs(r) ? '<span class="ng">' + rejPcs(r) + '</span>' : 0) + '</td>' +
+        '<td>' + (hasScrapQty(r) ? '<b>' + scrapQty(r) + '</b>' : '<span class="muted">–</span>') + '</td>' +
         '<td>' + (r.verifiedBy ? esc(r.verifiedBy) : '<span class="muted">–</span>') + '</td><td>' + esc(r.operatorName) + '</td>' +
         '<td><button class="btn" data-id="' + esc(r.id) + '">' + (nPh ? '📷 View' : 'View') + '</button></td></tr>';
-    }).join('') : '<tr><td colspan="14" class="empty">' + (D.f.status === 'REJ' ? '✅ No REJ records in this period. Choose <b>All status</b> to see all records.' : 'No records match these filters.') + '</td></tr>') +
+    }).join('') : '<tr><td colspan="15" class="empty">' + (D.f.status === 'REJ' ? '✅ No REJ records in this period. Choose <b>All status</b> to see all records.' : 'No records match these filters.') + '</td></tr>') +
     '</table></div>' + (list.length > D.limit ? '<div style="text-align:center;margin-top:10px"><button class="btn" id="more">Show more (' + (list.length - D.limit) + ' more)</button></div>' : '') +
     '<div class="muted" style="margin-top:8px;font-size:12px">Showing ' + Math.min(D.limit, list.length) + ' of ' + list.length + ' matching · ' + recs.length + ' record(s) in period · tap 📷 View to see NG photos</div></div>' +
     (D.data.spec ? '<div class="spec"><b>Porosity spec (' + esc(D.com) + ')</b>\n' + esc(D.data.spec) + '</div>' : '');
@@ -555,6 +558,59 @@ function machineHtml() {
         ' <span class="muted">(' + pct(s.unm, s.qty) + ')</span></td><td>' + red(s.dim) + ' <span class="muted">(' + pct(s.dim, s.n) + ')</span></td></tr>'; }).join('') +
     '</table></div></div>';
   return tonnageHtml(recs) + '<div class="mcards">' + cards + '</div>' + table;
+}
+// ───────── tab 4: scrap summary (2026-12-02) ─────────
+// REJ records only. REJ pcs = NG pcs found in the test cut; Scrap Qty = pcs the operator scrapped (entered in My records).
+function scrapHtml() {
+  const rej = D.data.records.filter(r => r.lotStatus === 'REJ');
+  if (!rej.length) return '<div class="card empty">✅ No REJ records in this period – nothing to scrap.</div>';
+  const sq = l => l.reduce((a, r) => a + (hasScrapQty(r) ? scrapQty(r) : 0), 0);
+  const rp = l => l.reduce((a, r) => a + rejPcs(r), 0);
+  const done = rej.filter(r => r.scrapStatus === 'Done').length, wait = rej.length - done;
+  const noQty = rej.filter(r => !hasScrapQty(r)).length;
+  const k = (l, v, sub, cls) => '<div class="kpi ' + (cls || '') + '"><div class="l">' + l + '</div><div class="v">' + v + '</div><div class="s">' + sub + '</div></div>';
+  const tiles = '<div class="kpis">' +
+    k('REJ records', rej.length, rp(rej) + ' REJ pcs') +
+    k('Scrap Qty', sq(rej), 'pcs scrapped (entered)', sq(rej) ? 'bad' : '') +
+    k('Scrap done', done, 'qty + evidence in', 'good') +
+    k('Waiting to scrap', wait, 'of ' + rej.length + ' REJ record(s)', wait ? 'warn' : 'good') +
+    k('Scrap Qty not entered', noQty, 'REJ record(s) without a qty', noQty ? 'warn' : '') + '</div>';
+
+  // daily trend: Scrap Qty per production date (all days of the period, 0 shown as a stub)
+  let trend;
+  if (D.data.from !== D.data.to) {
+    const days = [];
+    for (let d = D.data.from; d <= D.data.to; d = addDays(d, 1)) days.push(d);
+    const byDay = {};
+    rej.forEach(r => (byDay[r.prodDate] = byDay[r.prodDate] || []).push(r));
+    const pts = days.map(d => { const l = byDay[d] || []; return { d, v: sq(l), n: l.length, rp: rp(l), w: l.filter(r => r.scrapStatus !== 'Done').length }; });
+    const max = Math.max(1, ...pts.map(p => p.v));
+    trend = '<div class="card"><h2>Daily Scrap Qty trend <small>pcs scrapped per production date (REJ records)</small></h2>' +
+      '<div class="cols">' + pts.map(p => '<div class="c" title="' + fmtD(p.d) + ': Scrap Qty ' + p.v + ' pcs · ' + p.n + ' REJ record(s), ' + p.rp + ' REJ pcs' +
+        (p.w ? ' · ' + p.w + ' waiting to scrap' : '') + '"><span class="p">' + (p.v || '') + '</span><div class="b" style="height:' + Math.max(p.v ? 3 : 1, p.v / max * 100) + '%;' +
+        (p.v ? '' : 'background:var(--line)') + '"></div></div>').join('') + '</div>' +
+      '<div class="xl">' + pts.map((p, i) => '<span>' + (pts.length <= 14 || i % Math.ceil(pts.length / 12) === 0 ? fmtD(p.d).slice(0, 6) : '') + '</span>').join('') + '</div></div>';
+  } else trend = '<div class="card muted">Choose <b>7 days</b> or longer to see the daily Scrap Qty trend.</div>';
+
+  // by model / by machine (Scrap Qty pcs)
+  const group = key => { const g = {}; rej.forEach(r => (g[key(r)] = g[key(r)] || []).push(r)); return g; };
+  const byCode = group(r => r.code), byMc = group(r => r.machine);
+  const barCard = (title, g, order, label) => '<div class="card"><h2>' + title + ' <small>Scrap Qty (pcs)</small></h2>' +
+    bars(order(Object.keys(g)).map(x => ({ l: label(x), title: label(x) + ': ' + g[x].length + ' REJ record(s), ' + rp(g[x]) + ' REJ pcs', v: sq(g[x]),
+      t: sq(g[x]) + ' pcs' })), 'var(--ng)') + '</div>';
+  const charts = '<div class="grid">' +
+    barCard('By model', byCode, ks => ks.sort((a, b) => mi(a) - mi(b) || nat(a, b)), x => x) +
+    barCard('By machine', byMc, ks => ks.sort(nat), x => mcTxt(x)) + '</div>';
+
+  // record list: waiting first, then newest
+  const list = rej.slice().sort((a, b) => (a.scrapStatus === 'Done') - (b.scrapStatus === 'Done') || nat(b.prodDate, a.prodDate) || nat(a.machine, b.machine));
+  const table = '<div class="card"><h2>REJ records <small>waiting to scrap first</small></h2><div class="tw"><table><tr>' +
+    ['Date / Shift', 'Model', 'MC', 'Cav', 'Lot No / Basket No', 'Qty', 'REJ pcs', 'Scrap Qty', 'Scrap', 'Operator'].map(x => '<th>' + x + '</th>').join('') + '</tr>' +
+    list.map(r => '<tr><td>' + fmtD(r.prodDate) + '<div class="muted">' + esc(r.shift) + '</div></td><td><b>' + esc(r.code) + '</b></td><td>' + esc(mcTxt(r.machine)) +
+      '</td><td>' + esc(r.cavity) + '</td><td>' + esc(r.lotNo) + '</td><td>' + esc(r.qty) + '</td><td><span class="ng">' + rejPcs(r) + '</span></td><td>' +
+      (hasScrapQty(r) ? '<b>' + scrapQty(r) + '</b>' : '<span class="muted">–</span>') + '</td><td><span class="tag ' + (r.scrapStatus === 'Done' ? 'CLOSED' : 'PEND') + '">' +
+      esc(r.scrapStatus || 'Waiting to scrap') + '</span></td><td>' + esc(r.operatorName) + '</td></tr>').join('') + '</table></div></div>';
+  return tiles + trend + '<div style="height:14px"></div>' + charts + '<div style="height:14px"></div>' + table;
 }
 /** Results by machine tonnage (boss, 2026-11-25): tonnage comes from block + MC (app Settings MC_TONNAGE). */
 function tonnageHtml(recs) {
