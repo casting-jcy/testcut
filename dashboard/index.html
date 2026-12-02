@@ -167,6 +167,8 @@ const locList = s => String(s || '').split(',').map(x => x.trim()).filter(Boolea
 // machine label: "F-01" (block-MC) as it is; an old record without block: "MC 01"
 const mcTxt = v => /^[A-Za-z]+-/.test(String(v)) ? String(v) : 'MC ' + v;
 const qcChanged = r => !!(r.opStatus && r.opStatus !== r.lotStatus);
+// Scrap Qty column (2026-12-02): the operator's Scrap Qty when entered, else REJ pcs (same as the Excel SCRAP QTY)
+const scrapQty = r => r.lotStatus === 'REJ' && r.scrapQty !== '' && r.scrapQty != null ? Number(r.scrapQty) || 0 : rejPcs(r);
 const rejPcs = r => { const q = Number(r.qty) || 0; if (qcChanged(r)) return r.lotStatus === 'ACC' ? 0 : q;
   return r.dim === 'Fail' ? q : Math.min(q, (Number(r.poroQty) || 0) + (Number(r.unmillQty) || 0)); };
 const statusTag = r => '<span class="tag ' + esc(r.lotStatus) + '">' + esc(r.lotStatus) + '</span>' +
@@ -307,7 +309,7 @@ function sorted(list) {
   const key = {
     date: r => r.prodDate + (r.shift === 'Day' ? '0' : '1') + String(mi(r.code)).padStart(3, '0') + r.machine + r.cavity,
     model: r => String(mi(r.code)).padStart(3, '0') + r.code, mc: r => r.machine + r.cavity, cav: r => r.cavity + ' ' + r.machine, qty: r => String(Number(r.qty) || 0).padStart(6, '0'),
-    status: r => r.lotStatus, ng: r => String(rejPcs(r)).padStart(6, '0')
+    status: r => r.lotStatus, ng: r => String(scrapQty(r)).padStart(6, '0')
   }[k];
   return list.slice().sort((a, b) => dir * nat(key(a), key(b)));
 }
@@ -328,7 +330,7 @@ function logsHtml() {
       opt('lScrap', 'All scrap status', ['Waiting to scrap', 'Done'], f.scrap || 'All') +
     '</div>' +
     '<div class="tw"><table><tr>' + th('date', 'Date / Shift') + th('model', 'Model') + th('mc', 'MC') + th('cav', 'Cav') + '<th>Lot No / Basket No</th>' +
-      th('qty', 'Qty') + '<th>Porosity</th><th>Unmill</th><th>Dimension</th>' + th('status', 'Status') + '<th>Scrap</th>' + th('ng', 'REJ pcs') +
+      th('qty', 'Qty') + '<th>Porosity</th><th>Unmill</th><th>Dimension</th>' + th('status', 'Status') + '<th>Scrap</th>' + th('ng', 'Scrap Qty') +
       '<th>Verified</th><th>Operator</th><th></th></tr>' +
     (list.length ? list.slice(0, D.limit).map(r => {
       const ngTxt = (yn, n, locs) => yn === 'Yes' ? '<span class="ng">' + esc(n) + ' pc</span> @ ' + esc(locs) : '<span class="muted">–</span>';
@@ -340,7 +342,7 @@ function logsHtml() {
         '<td>' + (r.dim === 'Fail' ? '<span class="ng">Fail</span>' + (r.dimPts ? ' @ ' + esc(r.dimPts) : '') : r.dim === 'Pass' ? 'Pass' : '<span class="muted">–</span>') + '</td>' +
         '<td>' + statusTag(r) + '</td>' +
         '<td>' + (r.scrapStatus ? '<span class="tag ' + (r.scrapStatus === 'Done' ? 'CLOSED' : 'PEND') + '">' + esc(r.scrapStatus) + '</span>' : '<span class="muted">–</span>') + '</td>' +
-        '<td>' + (rejPcs(r) ? '<span class="ng">' + rejPcs(r) + '</span>' : 0) + '</td>' +
+        '<td>' + (scrapQty(r) ? '<span class="ng">' + scrapQty(r) + '</span>' : 0) + '</td>' +
         '<td>' + (r.verifiedBy ? esc(r.verifiedBy) : '<span class="muted">–</span>') + '</td><td>' + esc(r.operatorName) + '</td>' +
         '<td><button class="btn" data-id="' + esc(r.id) + '">' + (nPh ? '📷 View' : 'View') + '</button></td></tr>';
     }).join('') : '<tr><td colspan="14" class="empty">' + (D.f.status === 'REJ' ? '✅ No REJ records in this period. Choose <b>All status</b> to see all records.' : 'No records match these filters.') + '</td></tr>') +
