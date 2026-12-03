@@ -421,7 +421,8 @@ function openRec(id) {
   if (r.lotStatus === 'REJ' || nF || nE) {
     h += '<div class="sec"><b>Scrap qty &amp; evidence</b> ' + (r.scrapStatus ? '– ' + esc(r.scrapStatus) : '') +
       '<div>Scrap Qty: <b>' + (r.scrapQty ? esc(r.scrapQty) + ' pcs' : '–') + '</b></div>' +
-      (nF || nE ? '<div class="phs">' : '<div class="' + (typeof MUTED_CLS !== 'undefined' ? MUTED_CLS : 'hint') + '">Not uploaded yet.</div>');
+      (r.scrapNoEv ? '<div>Evidence: <b>none – old lot</b></div>' : '') +
+      (nF || nE ? '<div class="phs">' : r.scrapNoEv ? '' : '<div class="' + (typeof MUTED_CLS !== 'undefined' ? MUTED_CLS : 'hint') + '">Not uploaded yet.</div>');
     [['scrapForm', nF, 'Scrap form'], ['scrapEvidence', nE, 'Evidence']].forEach(([kind, n, label]) => {
       for (let i = 0; i < n; i++) {
         const el = 'im_' + kind + '_' + i;
