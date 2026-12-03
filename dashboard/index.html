@@ -303,9 +303,10 @@ function render() {
   $('tabBody').innerHTML = (d.records.length ? comLegend() : '') + (!d.records.length ? '<div class="card empty">No test cut records for this period.</div>'
     : D.tab === 'logs' ? logsHtml() : D.tab === 'ana' ? analyticsHtml() : D.tab === 'scrap' ? scrapHtml() : machineHtml());
   if (D.tab === 'logs' && d.records.length) wireLogs();
+  if (D.tab === 'mc' && $('mModel')) $('mModel').onchange = e => { D.f.mcModel = e.target.value; render(); };
 }
 // Inspection Logs opens on REJ records (the ones to look at); "All status" shows everything
-function resetFilters() { D.f = { q: '', status: 'All', code: 'All', mc: 'All', cav: 'All', shift: 'All', scrap: 'All' }; D.limit = PAGE; }
+function resetFilters() { D.f = { q: '', status: 'All', code: 'All', mc: 'All', cav: 'All', shift: 'All', scrap: 'All', mcModel: 'All' }; D.limit = PAGE; }
 
 const modelOrder = () => D.data.models.map(m => m.code);
 const mi = c => { const i = modelOrder().indexOf(c); return i < 0 ? 999 : i; };
@@ -547,7 +548,17 @@ function analyticsHtml() {
 
 // ───────── tab 3: machine summary ─────────
 function machineHtml() {
-  const recs = D.data.records;
+  // Model filter for this tab only (boss, 2026-12-03): tonnage, machine cards and the Model · MC · Cav table show the chosen model
+  const all = D.data.records;
+  const codes = uniq(all.map(r => r.code)).sort((a, b) => mi(a) - mi(b) || nat(a, b));
+  const pick = codes.indexOf(D.f.mcModel) >= 0 ? D.f.mcModel : 'All';
+  const recs = pick === 'All' ? all : all.filter(r => r.code === pick);
+  const modelName = c => (all.find(r => r.code === c) || {}).model || c;
+  const opt = c => '<option value="' + esc(c) + '"' + (c === pick ? ' selected' : '') + ' title="' + esc(modelName(c)) + '">' + esc(c) + '</option>';
+  const groups = isAll() ? D.data.commodities.map(com => { const cs = codes.filter(c => (all.find(r => r.code === c) || {}).commodity === com);
+      return cs.length ? '<optgroup label="' + esc(com) + '">' + cs.map(opt).join('') + '</optgroup>' : ''; }).join('') : codes.map(opt).join('');
+  const filter = '<div class="filters"><b>Model</b><select id="mModel"><option value="All">All models (' + codes.length + ')</option>' + groups + '</select>' +
+    (pick === 'All' ? '' : '<span>' + cdot((recs[0] || {}).commodity) + '<b>' + esc(pick) + '</b> <span class="muted">' + esc(modelName(pick)) + ' · ' + recs.length + ' record(s)</span></span>') + '</div>';
   const byMc = {};
   recs.forEach(r => (byMc[r.machine] = byMc[r.machine] || []).push(r));
   const cards = Object.keys(byMc).sort(nat).map(mc => {
@@ -570,7 +581,7 @@ function machineHtml() {
         '</td><td>' + red(s.rej) + '</td><td>' + red(s.poro) + ' <span class="muted">(' + pct(s.poro, s.qty) + ')</span></td><td>' + red(s.unm) +
         ' <span class="muted">(' + pct(s.unm, s.qty) + ')</span></td><td>' + red(s.dim) + ' <span class="muted">(' + pct(s.dim, s.n) + ')</span></td></tr>'; }).join('') +
     '</table></div></div>';
-  return tonnageHtml(recs) + '<div class="mcards">' + cards + '</div>' + table;
+  return filter + tonnageHtml(recs) + '<div class="mcards">' + cards + '</div>' + table;
 }
 // ───────── tab 4: scrap summary (2026-12-02) ─────────
 // REJ records only. REJ pcs = NG pcs found in the test cut; Scrap Qty = pcs the operator scrapped (entered in My records).
