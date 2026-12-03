@@ -23,6 +23,9 @@
   header.top h1 small { display: block; font-weight: 400; font-size: 12px; opacity: .8; }
   header.top a.log { color: #fff; border: 1px solid rgba(255,255,255,.6); border-radius: 8px; padding: 7px 12px; text-decoration: none; font-weight: 600; white-space: nowrap; }
   .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+  .cdot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: baseline; flex: none; }
+  .clegend { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; font-size: 13px; font-weight: 600; margin: 0 0 10px; }
+  .clegend span { display: inline-flex; align-items: center; }
   .chip { border: 1.5px solid var(--line); background: #fff; border-radius: 999px; padding: 6px 13px; font-size: 13px; font-weight: 600; color: var(--ink); cursor: pointer; }
   .chip.on { border-color: var(--sel); background: var(--sel-bg); color: var(--sel); }
   select, input { font: inherit; padding: 6px 9px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); }
@@ -186,6 +189,16 @@ function stats(l) {
 }
 // zone colours – same rule as the app and the PDF
 const ZONE_COLORS = ['#e00000', '#1f6feb', '#15803d', '#d97706', '#9333ea', '#0891b2', '#db2777', '#4d7c0f'];
+// commodity colours for the All view (2026-12-03): fixed order = the commodity list (Master_Model), never by rank.
+// Validated categorical slots (blue, aqua, amber, pink); red / green / orange / purple stay for NG, OK, porosity, unmill.
+// The commodity name is always shown with the colour (legend, chips, tooltips), so colour is never the only cue.
+const COM_COLORS = ['#257de0', '#00b894', '#f2a600', '#ee7fac'];
+const isAll = () => D.com === 'All';
+const comColor = c => { const i = D.data.commodities.indexOf(c); return i < 0 ? '#98a2b3' : COM_COLORS[i % COM_COLORS.length]; };
+const cdot = c => isAll() && c ? '<i class="cdot" style="background:' + comColor(c) + '" title="' + esc(c) + '"></i>' : '';
+const cdots = l => isAll() ? uniq(l.map(r => r.commodity)).sort((a, b) => D.data.commodities.indexOf(a) - D.data.commodities.indexOf(b)).map(cdot).join('') : '';
+const rowMark = c => isAll() && c ? ' style="box-shadow:inset 4px 0 0 ' + comColor(c) + '"' : '';
+const comLegend = () => isAll() ? '<div class="clegend">' + D.data.commodities.map(c => '<span>' + cdot(c) + esc(c) + '</span>').join('') + '</div>' : '';
 const zoneColor = (locs, z) => { const i = locList(locs).indexOf(z); return i < 0 ? '' : ZONE_COLORS[i % ZONE_COLORS.length]; };
 
 // ───────── state ─────────
@@ -262,7 +275,7 @@ async function load() {
 function render() {
   const d = D.data;
   // one button per commodity (from Master_Model) – new commodities appear automatically
-  $('fCom').innerHTML = ['All'].concat(d.commodities).map(c => '<button class="chip' + (c === D.com ? ' on' : '') + '" data-c="' + esc(c) + '">' + esc(c) + '</button>').join(' ');
+  $('fCom').innerHTML = ['All'].concat(d.commodities).map(c => '<button class="chip' + (c === D.com ? ' on' : '') + '" data-c="' + esc(c) + '">' + (c === 'All' ? '' : cdot(c)) + esc(c) + '</button>').join(' ');
   $('fCom').querySelectorAll('.chip').forEach(b => b.onclick = () => { if (b.dataset.c === D.com) return; D.com = b.dataset.c; resetFilters(); load(); });
   $('sub').textContent = (D.com === 'All' ? 'All commodities' : D.com) + ' · read-only · porosity, unmill & dimension results with NG photos';
   $('presets').innerHTML = PRESETS.map(([k, l]) => '<button class="chip' + (D.preset === k ? ' on' : '') + '" data-p="' + k + '">' + l + '</button>').join(' ');
@@ -287,8 +300,8 @@ function render() {
   const tabs = [['logs', 'Inspection Logs (' + d.records.length + ')'], ['ana', 'Defect & Cavity Analytics'], ['mc', 'Machine Summary'], ['scrap', 'Scrap Summary']];
   $('tabs').innerHTML = tabs.map(([t, l]) => '<button class="tab' + (D.tab === t ? ' on' : '') + '" data-t="' + t + '">' + esc(l) + '</button>').join('');
   $('tabs').querySelectorAll('.tab').forEach(b => b.onclick = () => { D.tab = b.dataset.t; render(); });
-  $('tabBody').innerHTML = !d.records.length ? '<div class="card empty">No test cut records for this period.</div>'
-    : D.tab === 'logs' ? logsHtml() : D.tab === 'ana' ? analyticsHtml() : D.tab === 'scrap' ? scrapHtml() : machineHtml();
+  $('tabBody').innerHTML = (d.records.length ? comLegend() : '') + (!d.records.length ? '<div class="card empty">No test cut records for this period.</div>'
+    : D.tab === 'logs' ? logsHtml() : D.tab === 'ana' ? analyticsHtml() : D.tab === 'scrap' ? scrapHtml() : machineHtml());
   if (D.tab === 'logs' && d.records.length) wireLogs();
 }
 // Inspection Logs opens on REJ records (the ones to look at); "All status" shows everything
@@ -337,8 +350,8 @@ function logsHtml() {
     (list.length ? list.slice(0, D.limit).map(r => {
       const ngTxt = (yn, n, locs) => yn === 'Yes' ? '<span class="ng">' + esc(n) + ' pc</span> @ ' + esc(locs) : '<span class="muted">–</span>';
       const nPh = (r.poroN || 0) + (r.unmillN || 0);
-      return '<tr><td>' + fmtD(r.prodDate) + (r.late ? ' <span class="late">LATE</span>' : '') + '<div class="muted">' + esc(r.shift) + '</div></td>' +
-        '<td><b>' + esc(r.code) + '</b></td><td>' + esc(mcTxt(r.machine)) + (r.tonnage ? '<div class="muted">' + esc(r.tonnage) + '</div>' : '') + '</td><td>' + esc(r.cavity) + '</td>' +
+      return '<tr><td' + rowMark(r.commodity) + '>' + fmtD(r.prodDate) + (r.late ? ' <span class="late">LATE</span>' : '') + '<div class="muted">' + esc(r.shift) + '</div></td>' +
+        '<td>' + cdot(r.commodity) + '<b>' + esc(r.code) + '</b></td><td>' + esc(mcTxt(r.machine)) + (r.tonnage ? '<div class="muted">' + esc(r.tonnage) + '</div>' : '') + '</td><td>' + esc(r.cavity) + '</td>' +
         '<td>' + esc(r.lotNo) + '</td><td>' + esc(r.qty) + '</td><td>' + ngTxt(r.poro, r.poroQty, r.poroLocs) + '</td>' +
         '<td>' + ngTxt(r.unmill, r.unmillQty, r.unmillLocs) + '</td>' +
         '<td>' + (r.dim === 'Fail' ? '<span class="ng">Fail</span>' + (r.dimPts ? ' @ ' + esc(r.dimPts) : '') : r.dim === 'Pass' ? 'Pass' : '<span class="muted">–</span>') + '</td>' +
@@ -467,7 +480,7 @@ function closeRec() { $('rec').classList.add('hidden'); D.opening = null; }
 // ───────── tab 2: analytics ─────────
 function bars(rows, color) {
   const max = Math.max(1e-9, ...rows.map(x => x.v));
-  return rows.map(x => '<div class="bar"><b title="' + esc(x.title || x.l) + '">' + esc(x.l) + '</b><div class="t"><div class="f" style="width:' +
+  return rows.map(x => '<div class="bar"><b title="' + esc(x.title || x.l) + '">' + (x.pre || '') + esc(x.l) + '</b><div class="t"><div class="f" style="width:' +
     (x.v / max * 100) + '%;background:' + (x.c || color) + '"></div></div><div class="n">' + x.t + '</div></div>').join('');
 }
 function analyticsHtml() {
@@ -477,7 +490,7 @@ function analyticsHtml() {
   const codes = Object.keys(byCode).sort((a, b) => mi(a) - mi(b) || nat(a, b));
   const sc = codes.map(c => Object.assign({ code: c, model: byCode[c][0].model }, stats(byCode[c])));
   const rate = (key, base, color, label) => '<div class="card"><h2>' + label + ' <small>by model</small></h2>' +
-    bars(sc.map(s => ({ l: s.code, title: s.model, v: base === 'n' ? (s.n ? s[key] / s.n : 0) : (s.qty ? s[key] / s.qty : 0),
+    bars(sc.map(s => ({ l: s.code, pre: cdot(byCode[s.code][0].commodity), title: s.model, v: base === 'n' ? (s.n ? s[key] / s.n : 0) : (s.qty ? s[key] / s.qty : 0),
       t: (base === 'n' ? pct(s[key], s.n) : pct(s[key], s.qty)) + ' <span class="muted">(' + s[key] + (base === 'n' ? ' rec' : ' pc') + ')</span>' })), color) + '</div>';
 
   // defect zones per model
@@ -491,7 +504,7 @@ function analyticsHtml() {
     const pts = (D.data.models.find(m => m.code === c) || {}).points || [];
     const rows = Object.keys(cnt).map(k => ({ type: k[0], z: k.slice(2), v: cnt[k] }))
       .sort((a, b) => b.v - a.v || pts.indexOf(a.z) - pts.indexOf(b.z));
-    if (rows.length) zones += '<div style="margin-top:8px"><b>' + esc(c) + '</b>' +
+    if (rows.length) zones += '<div style="margin-top:8px"><b>' + cdot(byCode[c][0].commodity) + esc(c) + '</b>' +
       bars(rows.map(x => ({ l: (x.type === 'P' ? 'Poro ' : 'Unmill ') + x.z, v: x.v, c: x.type === 'P' ? '#d97706' : '#9333ea',
         t: x.v + ' record(s)' })), '#d97706') + '</div>';
   });
@@ -500,7 +513,7 @@ function analyticsHtml() {
   const cav = codes.map(code => {
     const byCav = {};
     byCode[code].forEach(r => (byCav[r.cavity] = byCav[r.cavity] || []).push(r));
-    return '<div class="cavm"><b title="' + esc(byCode[code][0].model) + '">' + esc(code) + '</b>' +
+    return '<div class="cavm"><b title="' + esc(byCode[code][0].model) + '">' + cdot(byCode[code][0].commodity) + esc(code) + '</b>' +
       Object.keys(byCav).sort(nat).map(c => {
         const s = stats(byCav[c]);
         return '<div style="margin:8px 0"><div style="display:flex;justify-content:space-between"><b>Cavity ' + esc(c) + '</b><span>' +
@@ -541,7 +554,7 @@ function machineHtml() {
     const l = byMc[mc], s = stats(l);
     return '<div class="mc' + (s.rej ? ' bad' : '') + '"><div class="h"><b>' + esc(mcTxt(mc)) + (l[0].tonnage ? ' <span class="muted" style="font-weight:normal">' + esc(l[0].tonnage) + '</span>' : '') + '</b><span class="y" style="color:' +
       (s.rej ? 'var(--ng)' : 'var(--ok)') + '">' + pct(s.acc, s.qty) + '</span></div>' +
-      '<div class="muted" style="font-size:12px">' + esc(uniq(l.map(r => r.code)).join(', ')) + '</div>' +
+      '<div class="muted" style="font-size:12px">' + cdots(l) + esc(uniq(l.map(r => r.code)).join(', ')) + '</div>' +
       '<div style="margin-top:6px">' + s.n + ' test cut(s) · ' + s.qty + ' pcs</div>' +
       '<div>REJ <b class="' + (s.rej ? 'ng' : '') + '">' + s.rej + ' pcs</b> · porosity ' + s.poro + ' · unmill ' + s.unm + ' · dim fail ' + s.dim + '</div></div>';
   }).join('');
@@ -553,7 +566,7 @@ function machineHtml() {
   const table = '<div class="card"><h2>By Model · Machine · Cavity</h2><div class="tw"><table><tr>' +
     ['Model', 'MC', 'Cav', 'Test Cut Qty', 'ACC pcs', 'REJ pcs', 'Porosity NG', 'Unmill NG', 'Dim fail'].map(x => '<th>' + x + '</th>').join('') + '</tr>' +
     rows.map(l => { const s = stats(l);
-      return '<tr><td><b>' + esc(l[0].code) + '</b></td><td>' + esc(l[0].machine) + '</td><td>' + esc(l[0].cavity) + '</td><td>' + s.qty + '</td><td>' + s.acc +
+      return '<tr><td' + rowMark(l[0].commodity) + '>' + cdot(l[0].commodity) + '<b>' + esc(l[0].code) + '</b></td><td>' + esc(l[0].machine) + '</td><td>' + esc(l[0].cavity) + '</td><td>' + s.qty + '</td><td>' + s.acc +
         '</td><td>' + red(s.rej) + '</td><td>' + red(s.poro) + ' <span class="muted">(' + pct(s.poro, s.qty) + ')</span></td><td>' + red(s.unm) +
         ' <span class="muted">(' + pct(s.unm, s.qty) + ')</span></td><td>' + red(s.dim) + ' <span class="muted">(' + pct(s.dim, s.n) + ')</span></td></tr>'; }).join('') +
     '</table></div></div>';
@@ -595,18 +608,18 @@ function scrapHtml() {
   // by model / by machine (Scrap Qty pcs)
   const group = key => { const g = {}; rej.forEach(r => (g[key(r)] = g[key(r)] || []).push(r)); return g; };
   const byCode = group(r => r.code), byMc = group(r => r.machine);
-  const barCard = (title, g, order, label) => '<div class="card"><h2>' + title + ' <small>Scrap Qty (pcs)</small></h2>' +
-    bars(order(Object.keys(g)).map(x => ({ l: label(x), title: label(x) + ': ' + g[x].length + ' REJ record(s), ' + rp(g[x]) + ' REJ pcs', v: sq(g[x]),
+  const barCard = (title, g, order, label, pre) => '<div class="card"><h2>' + title + ' <small>Scrap Qty (pcs)</small></h2>' +
+    bars(order(Object.keys(g)).map(x => ({ l: label(x), pre: pre ? pre(x) : '', title: label(x) + ': ' + g[x].length + ' REJ record(s), ' + rp(g[x]) + ' REJ pcs', v: sq(g[x]),
       t: sq(g[x]) + ' pcs' })), 'var(--ng)') + '</div>';
   const charts = '<div class="grid">' +
-    barCard('By model', byCode, ks => ks.sort((a, b) => mi(a) - mi(b) || nat(a, b)), x => x) +
-    barCard('By machine', byMc, ks => ks.sort(nat), x => mcTxt(x)) + '</div>';
+    barCard('By model', byCode, ks => ks.sort((a, b) => mi(a) - mi(b) || nat(a, b)), x => x, x => cdot(byCode[x][0].commodity)) +
+    barCard('By machine', byMc, ks => ks.sort(nat), x => mcTxt(x), x => cdots(byMc[x])) + '</div>';
 
   // record list: waiting first, then newest
   const list = rej.slice().sort((a, b) => (a.scrapStatus === 'Done') - (b.scrapStatus === 'Done') || nat(b.prodDate, a.prodDate) || nat(a.machine, b.machine));
   const table = '<div class="card"><h2>REJ records <small>waiting to scrap first</small></h2><div class="tw"><table><tr>' +
     ['Date / Shift', 'Model', 'MC', 'Cav', 'Lot No / Basket No', 'Qty', 'REJ pcs', 'Scrap Qty', 'Scrap', 'Operator'].map(x => '<th>' + x + '</th>').join('') + '</tr>' +
-    list.map(r => '<tr><td>' + fmtD(r.prodDate) + '<div class="muted">' + esc(r.shift) + '</div></td><td><b>' + esc(r.code) + '</b></td><td>' + esc(mcTxt(r.machine)) +
+    list.map(r => '<tr><td' + rowMark(r.commodity) + '>' + fmtD(r.prodDate) + '<div class="muted">' + esc(r.shift) + '</div></td><td>' + cdot(r.commodity) + '<b>' + esc(r.code) + '</b></td><td>' + esc(mcTxt(r.machine)) +
       '</td><td>' + esc(r.cavity) + '</td><td>' + esc(r.lotNo) + '</td><td>' + esc(r.qty) + '</td><td><span class="ng">' + rejPcs(r) + '</span></td><td>' +
       (hasScrapQty(r) ? '<b>' + scrapQty(r) + '</b>' : '<span class="muted">–</span>') + '</td><td><span class="tag ' + (r.scrapStatus === 'Done' ? 'CLOSED' : 'PEND') + '">' +
       esc(r.scrapStatus || 'Waiting to scrap') + '</span></td><td>' + esc(r.operatorName) + '</td></tr>').join('') + '</table></div></div>';
@@ -619,11 +632,12 @@ function tonnageHtml(recs) {
   const ts = Object.keys(byT).sort((a, b) => (parseFloat(a) || 1e9) - (parseFloat(b) || 1e9));
   if (!ts.length) return '';
   const red = v => v ? '<span class="ng">' + v + '</span>' : v;
-  const st = ts.map(t => Object.assign({ t, mcs: uniq(byT[t].map(r => r.machine)).sort(nat) }, stats(byT[t])));
+  const st = ts.map(t => Object.assign({ t, mcs: uniq(byT[t].map(r => r.machine)).sort(nat), l: byT[t] }, stats(byT[t])));
+  const mcHtml = x => x.mcs.map(m => '<span style="white-space:nowrap">' + cdots(x.l.filter(r => r.machine === m)) + esc(mcTxt(m)) + '</span>').join(', ');
   return '<div class="card" style="margin-bottom:14px"><h2>By MC tonnage <small>REJ % = REJ pcs ÷ test cut qty</small></h2>' +
     bars(st.map(x => ({ l: x.t, v: x.qty ? x.rej / x.qty : 0, c: x.rej ? 'var(--ng)' : 'var(--ok)', t: pct(x.rej, x.qty) + ' REJ <span class="muted">(' + x.rej + ' / ' + x.qty + ' pc)</span>' })), '#c81e1e') +
     '<div class="tw" style="margin-top:10px"><table><tr>' + ['Tonnage', 'Machines', 'Test cuts', 'Test Cut Qty', 'ACC pcs', 'REJ pcs', 'Porosity NG', 'Unmill NG', 'Dim fail'].map(x => '<th>' + x + '</th>').join('') + '</tr>' +
-    st.map(x => '<tr><td><b>' + esc(x.t) + '</b></td><td>' + esc(x.mcs.map(mcTxt).join(', ')) + '</td><td>' + x.n + '</td><td>' + x.qty + '</td><td>' + x.acc + '</td><td>' + red(x.rej) +
+    st.map(x => '<tr><td><b>' + esc(x.t) + '</b></td><td>' + mcHtml(x) + '</td><td>' + x.n + '</td><td>' + x.qty + '</td><td>' + x.acc + '</td><td>' + red(x.rej) +
       ' <span class="muted">(' + pct(x.rej, x.qty) + ')</span></td><td>' + red(x.poro) + ' <span class="muted">(' + pct(x.poro, x.qty) + ')</span></td><td>' + red(x.unm) +
       ' <span class="muted">(' + pct(x.unm, x.qty) + ')</span></td><td>' + red(x.dim) + ' <span class="muted">(' + pct(x.dim, x.n) + ')</span></td></tr>').join('') + '</table></div></div>';
 }
