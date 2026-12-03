@@ -262,9 +262,9 @@ async function load() {
 function render() {
   const d = D.data;
   // one button per commodity (from Master_Model) – new commodities appear automatically
-  $('fCom').innerHTML = d.commodities.map(c => '<button class="chip' + (c === D.com ? ' on' : '') + '" data-c="' + esc(c) + '">' + esc(c) + '</button>').join(' ');
+  $('fCom').innerHTML = ['All'].concat(d.commodities).map(c => '<button class="chip' + (c === D.com ? ' on' : '') + '" data-c="' + esc(c) + '">' + esc(c) + '</button>').join(' ');
   $('fCom').querySelectorAll('.chip').forEach(b => b.onclick = () => { if (b.dataset.c === D.com) return; D.com = b.dataset.c; resetFilters(); load(); });
-  $('sub').textContent = D.com + ' · read-only · porosity, unmill & dimension results with NG photos';
+  $('sub').textContent = (D.com === 'All' ? 'All commodities' : D.com) + ' · read-only · porosity, unmill & dimension results with NG photos';
   $('presets').innerHTML = PRESETS.map(([k, l]) => '<button class="chip' + (D.preset === k ? ' on' : '') + '" data-p="' + k + '">' + l + '</button>').join(' ');
   $('presets').querySelectorAll('.chip').forEach(b => b.onclick = () => { D.preset = b.dataset.p; resetFilters(); load(); });
   $('fDate').value = D.preset === 'date' ? D.date : '';
@@ -351,7 +351,7 @@ function logsHtml() {
     }).join('') : '<tr><td colspan="15" class="empty">' + (D.f.status === 'REJ' ? '✅ No REJ records in this period. Choose <b>All status</b> to see all records.' : 'No records match these filters.') + '</td></tr>') +
     '</table></div>' + (list.length > D.limit ? '<div style="text-align:center;margin-top:10px"><button class="btn" id="more">Show more (' + (list.length - D.limit) + ' more)</button></div>' : '') +
     '<div class="muted" style="margin-top:8px;font-size:12px">Showing ' + Math.min(D.limit, list.length) + ' of ' + list.length + ' matching · ' + recs.length + ' record(s) in period · tap 📷 View to see NG photos</div></div>' +
-    (D.data.spec ? '<div class="spec"><b>Porosity spec (' + esc(D.com) + ')</b>\n' + esc(D.data.spec) + '</div>' : '');
+    (D.data.spec ? '<div class="spec"><b>Porosity spec' + (D.com === 'All' ? '' : ' (' + esc(D.com) + ')') + '</b>\n' + esc(D.data.spec) + '</div>' : '');
 }
 function wireLogs() {
   const set = (id, k) => { const el = $(id); if (el) el.onchange = e => { D.f[k] = e.target.value; D.limit = PAGE; render(); }; };
