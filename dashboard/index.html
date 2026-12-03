@@ -626,6 +626,25 @@ function scrapHtml() {
   return tiles + trend + '<div style="height:14px"></div>' + charts + '<div style="height:14px"></div>' + table;
 }
 /** Results by machine tonnage (boss, 2026-11-25): tonnage comes from block + MC (app Settings MC_TONNAGE). */
+/**
+ * All view (2026-12-03): one bar per commodity under each tonnage, in the commodity colour.
+ * REJ % of a bar = that commodity's REJ pcs ÷ its own test cut qty at that tonnage; one shared scale for all bars.
+ */
+function tonnageByCom(st) {
+  const rows = [];
+  st.forEach(x => {
+    const coms = uniq(x.l.map(r => r.commodity)).sort((a, b) => D.data.commodities.indexOf(a) - D.data.commodities.indexOf(b));
+    coms.forEach((c, i) => {
+      const s = stats(x.l.filter(r => r.commodity === c));
+      rows.push({ head: i === 0 ? x.t : '', l: c, pre: cdot(c), title: x.t + ' · ' + c + ': ' + s.rej + ' REJ pcs of ' + s.qty + ' tested',
+        v: s.qty ? s.rej / s.qty : 0, c: comColor(c), t: pct(s.rej, s.qty) + ' REJ <span class="muted">(' + s.rej + ' / ' + s.qty + ' pc)</span>' });
+    });
+  });
+  const max = Math.max(1e-9, ...rows.map(r => r.v));
+  return rows.map(r => (r.head ? '<div style="font-weight:800;margin:10px 0 2px">' + esc(r.head) + '</div>' : '') +
+    '<div class="bar"><b title="' + esc(r.title) + '">' + r.pre + esc(r.l) + '</b><div class="t"><div class="f" style="width:' +
+    (r.v / max * 100) + '%;background:' + r.c + '"></div></div><div class="n">' + r.t + '</div></div>').join('');
+}
 function tonnageHtml(recs) {
   const byT = {};
   recs.forEach(r => { const t = r.tonnage || 'Unknown'; (byT[t] = byT[t] || []).push(r); });
@@ -635,7 +654,8 @@ function tonnageHtml(recs) {
   const st = ts.map(t => Object.assign({ t, mcs: uniq(byT[t].map(r => r.machine)).sort(nat), l: byT[t] }, stats(byT[t])));
   const mcHtml = x => x.mcs.map(m => '<span style="white-space:nowrap">' + cdots(x.l.filter(r => r.machine === m)) + esc(mcTxt(m)) + '</span>').join(', ');
   return '<div class="card" style="margin-bottom:14px"><h2>By MC tonnage <small>REJ % = REJ pcs ÷ test cut qty</small></h2>' +
-    bars(st.map(x => ({ l: x.t, v: x.qty ? x.rej / x.qty : 0, c: x.rej ? 'var(--ng)' : 'var(--ok)', t: pct(x.rej, x.qty) + ' REJ <span class="muted">(' + x.rej + ' / ' + x.qty + ' pc)</span>' })), '#c81e1e') +
+    (isAll() ? tonnageByCom(st) :
+    bars(st.map(x => ({ l: x.t, v: x.qty ? x.rej / x.qty : 0, c: x.rej ? 'var(--ng)' : 'var(--ok)', t: pct(x.rej, x.qty) + ' REJ <span class="muted">(' + x.rej + ' / ' + x.qty + ' pc)</span>' })), '#c81e1e')) +
     '<div class="tw" style="margin-top:10px"><table><tr>' + ['Tonnage', 'Machines', 'Test cuts', 'Test Cut Qty', 'ACC pcs', 'REJ pcs', 'Porosity NG', 'Unmill NG', 'Dim fail'].map(x => '<th>' + x + '</th>').join('') + '</tr>' +
     st.map(x => '<tr><td><b>' + esc(x.t) + '</b></td><td>' + mcHtml(x) + '</td><td>' + x.n + '</td><td>' + x.qty + '</td><td>' + x.acc + '</td><td>' + red(x.rej) +
       ' <span class="muted">(' + pct(x.rej, x.qty) + ')</span></td><td>' + red(x.poro) + ' <span class="muted">(' + pct(x.poro, x.qty) + ')</span></td><td>' + red(x.unm) +
