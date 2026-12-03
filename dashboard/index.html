@@ -627,23 +627,25 @@ function scrapHtml() {
 }
 /** Results by machine tonnage (boss, 2026-11-25): tonnage comes from block + MC (app Settings MC_TONNAGE). */
 /**
- * All view (2026-12-03): one bar per commodity under each tonnage, in the commodity colour.
- * REJ % of a bar = that commodity's REJ pcs ÷ its own test cut qty at that tonnage; one shared scale for all bars.
+ * All view (2026-12-03, user): ONE bar per tonnage = overall REJ % (all commodities), split into commodity-coloured
+ * segments. Segment width = that commodity's REJ pcs ÷ the tonnage's total test cut qty, so the segments add up to the
+ * overall %. The text gives the overall % and each commodity's own REJ % (its REJ pcs ÷ its own test cut qty).
+ * One shared scale for all tonnages; 2 px gap between segments.
  */
 function tonnageByCom(st) {
-  const rows = [];
-  st.forEach(x => {
+  const max = Math.max(1e-9, ...st.map(x => x.qty ? x.rej / x.qty : 0));
+  return st.map(x => {
     const coms = uniq(x.l.map(r => r.commodity)).sort((a, b) => D.data.commodities.indexOf(a) - D.data.commodities.indexOf(b));
-    coms.forEach((c, i) => {
-      const s = stats(x.l.filter(r => r.commodity === c));
-      rows.push({ head: i === 0 ? x.t : '', l: c, pre: cdot(c), title: x.t + ' · ' + c + ': ' + s.rej + ' REJ pcs of ' + s.qty + ' tested',
-        v: s.qty ? s.rej / s.qty : 0, c: comColor(c), t: pct(s.rej, s.qty) + ' REJ <span class="muted">(' + s.rej + ' / ' + s.qty + ' pc)</span>' });
-    });
-  });
-  const max = Math.max(1e-9, ...rows.map(r => r.v));
-  return rows.map(r => (r.head ? '<div style="font-weight:800;margin:10px 0 2px">' + esc(r.head) + '</div>' : '') +
-    '<div class="bar"><b title="' + esc(r.title) + '">' + r.pre + esc(r.l) + '</b><div class="t"><div class="f" style="width:' +
-    (r.v / max * 100) + '%;background:' + r.c + '"></div></div><div class="n">' + r.t + '</div></div>').join('');
+    const parts = coms.map(c => ({ c, s: stats(x.l.filter(r => r.commodity === c)) }));
+    const segs = parts.filter(p => p.s.rej).map(p => '<div title="' + esc(x.t + ' · ' + p.c + ': ' + p.s.rej + ' REJ pcs of ' + p.s.qty + ' tested (' + pct(p.s.rej, p.s.qty) + ')') +
+      '" style="height:100%;width:' + (x.qty ? p.s.rej / x.qty / max * 100 : 0) + '%;background:' + comColor(p.c) + ';border-right:2px solid #fff;box-sizing:border-box"></div>').join('');
+    const own = parts.map(p => '<span style="white-space:nowrap;margin-right:12px">' + cdot(p.c) + esc(p.c) + ' <b>' + pct(p.s.rej, p.s.qty) + '</b> <span class="muted">(' +
+      p.s.rej + ' / ' + p.s.qty + ' pc)</span></span>').join('');
+    return '<div style="margin:8px 0 12px"><div style="display:grid;grid-template-columns:90px 1fr auto;gap:8px;align-items:center;font-size:13px">' +
+      '<b>' + esc(x.t) + '</b><div class="t" style="height:14px;background:#eef1f5;border-radius:7px;overflow:hidden;display:flex">' + segs + '</div>' +
+      '<div style="white-space:nowrap"><b>' + pct(x.rej, x.qty) + '</b> REJ <span class="muted">(' + x.rej + ' / ' + x.qty + ' pc)</span></div></div>' +
+      '<div style="margin:3px 0 0 98px;font-size:12px">' + own + '</div></div>';
+  }).join('');
 }
 function tonnageHtml(recs) {
   const byT = {};
