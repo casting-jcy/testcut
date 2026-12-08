@@ -349,7 +349,7 @@ function logsHtml() {
       th('qty', 'Qty') + '<th>Porosity</th><th>Unmill</th><th>Dimension</th>' + th('status', 'Status') + '<th>Scrap</th>' + th('ng', 'REJ pcs') + th('sq', 'Scrap Qty') +
       '<th>Verified</th><th>Operator</th><th></th></tr>' +
     (list.length ? list.slice(0, D.limit).map(r => {
-      const ngTxt = (yn, n, locs) => yn === 'Yes' ? '<span class="ng">' + esc(n) + ' pc</span> @ ' + esc(locs) : '<span class="muted">–</span>';
+      const ngTxt = (yn, n, locs) => yn === 'Yes' ? (Number(n) > 0 ? '<span class="ng">' + esc(n) + ' pc</span>' : 'Class C (acc.)') + ' @ ' + esc(locs) : '<span class="muted">–</span>';   // poroQty 0 = Micron Class C zone, acceptable
       const nPh = (r.poroN || 0) + (r.unmillN || 0);
       return '<tr><td' + rowMark(r.commodity) + '>' + fmtD(r.prodDate) + (r.late ? ' <span class="late">LATE</span>' : '') + '<div class="muted">' + esc(r.shift) + '</div></td>' +
         '<td>' + cdot(r.commodity) + '<b>' + esc(r.code) + '</b></td><td>' + esc(mcTxt(r.machine)) + (r.tonnage ? '<div class="muted">' + esc(r.tonnage) + '</div>' : '') + '</td><td>' + esc(r.cavity) + '</td>' +
@@ -399,7 +399,7 @@ function openRec(id) {
     .forEach(([kind, label, yn, qty, locs, n, zones, hasMap, p]) => {
       if (yn !== 'Yes') return;
       const hasZones = (zones || []).some(Boolean);
-      h += '<div class="sec"><b class="ng">' + label + '</b> ' + esc(qty) + ' pc @ ' +
+      h += '<div class="sec">' + (kind === 'poro' && !(Number(qty) > 0) ? '<b>' + label + ' Class C (acceptable)</b> @ ' : '<b class="ng">' + label + '</b> ' + esc(qty) + ' pc @ ') +
         locList(locs).map(z => (hasZones ? '<span style="color:' + zoneColor(locs, z) + '">■</span> ' : '') + esc(z)).join(', ') + (hasMap ? '<div class="phs wm" style="grid-template-columns:2fr repeat(' + Math.max(1, Math.ceil((n || 0) / 2)) + ', 1fr)">' : '<div class="phs">');
       const mapJobs = [];
       // location map first: big, on the left (tap to zoom); loaded after the photos
