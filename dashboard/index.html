@@ -191,7 +191,7 @@ function stats(l) {
 // ── LOT ROWS (Farah 2026-12-09): reports / email / dashboard show ONE ROW PER LOT, not one per basket.
 // A lot = the baskets with the same lot no (part before "/") on the same date / shift / model / MC / cavity.
 // Any REJ basket → whole lot REJ (NO SAMPLE only when every basket is no sample). Qty, NG pcs, REJ pcs and scrap qty are added up
-// (no-sample baskets not counted); locations / fail points / verifier / operator / remarks joined. Lot No shows the lot only, e.g. "6C07MH26" (no basket no – Farah 2026-12-09).
+// (no-sample baskets not counted); porosity % = NG pcs ÷ lot qty; locations / fail points / verifier / operator / remarks joined. Lot No shows the lot only, e.g. "6C07MH26" (no basket no – Farah 2026-12-09).
 // Each basket stays its own record (QC, scrap, photos, edit): the row keeps them in .recs.
 // KEEP IDENTICAL in Code.gs (lotRows_), Index.html and Dashboard.html (lotRows) – a regression check compares them.
 function lotRows(recs, rejOf) {
@@ -223,6 +223,7 @@ function lotRows(recs, rejOf) {
     return Object.assign({}, list[0], {
       lotNo: x.lot, baskets: list.length, recs: list, ids: list.map(r => r.id),
       qty: sum(smp, 'qty'), poro: p.yn, poroQty: p.q, poroLocs: p.at, unmill: u.yn, unmillQty: u.q, unmillLocs: u.at,
+      poroPct: sum(smp, 'qty') ? (Math.round(p.q / sum(smp, 'qty') * 1000) / 10).toFixed(1) + '%' : '',   // porosity NG pcs ÷ lot qty
       dim: fail.length ? 'Fail' : smp.some(r => r.dim === 'Pass') ? 'Pass' : '', dimPts: locs(fail, 'dimPts'),
       lotStatus: lotStatus, opStatus: status(list.map(r => r.opStatus || r.lotStatus)),
       qcDecision: uq(list, 'qcDecision', ' · '), qcReason: uq(list, 'qcReason', ' · '),
@@ -400,7 +401,7 @@ function logsHtml() {
       const nPh = (r.poroN || 0) + (r.unmillN || 0);
       return '<tr><td' + rowMark(r.commodity) + '>' + fmtD(r.prodDate) + (r.late ? ' <span class="late">LATE</span>' : '') + '<div class="muted">' + esc(r.shift) + '</div></td>' +
         '<td>' + cdot(r.commodity) + '<b>' + esc(r.code) + '</b></td><td>' + esc(mcTxt(r.machine)) + (r.tonnage ? '<div class="muted">' + esc(r.tonnage) + '</div>' : '') + '</td><td>' + esc(r.cavity) + '</td>' +
-        '<td>' + esc(r.lotNo) + '</td><td>' + esc(r.qty) + '</td><td>' + ngTxt(r.poro, r.poroQty, r.poroLocs) + '</td>' +
+        '<td>' + esc(r.lotNo) + '</td><td>' + esc(r.qty) + '</td><td>' + ngTxt(r.poro, r.poroQty, r.poroLocs) + (Number(r.poroQty) > 0 && r.poroPct ? ' <span class="muted">(' + esc(r.poroPct) + ')</span>' : '') + '</td>' +
         '<td>' + ngTxt(r.unmill, r.unmillQty, r.unmillLocs) + '</td>' +
         '<td>' + (r.dim === 'Fail' ? '<span class="ng">Fail</span>' + (r.dimPts ? ' @ ' + esc(r.dimPts) : '') : r.dim === 'Pass' ? 'Pass' : '<span class="muted">–</span>') + '</td>' +
         '<td>' + statusTag(r) + '</td>' +
@@ -408,10 +409,10 @@ function logsHtml() {
         '<td>' + (rejPcs(r) ? '<span class="ng">' + rejPcs(r) + '</span>' : 0) + '</td>' +
         '<td>' + (hasScrapQty(r) ? '<b>' + scrapQty(r) + '</b>' : '<span class="muted">–</span>') + '</td>' +
         '<td>' + (r.verifiedBy ? esc(r.verifiedBy) : '<span class="muted">–</span>') + '</td><td>' + esc(r.operatorName) + '</td>' +
-        '<td><button class="btn" data-lot="' + i + '">' + (nPh ? '📷 View' : 'View') + (r.baskets > 1 ? ' (' + r.baskets + ')' : '') + '</button></td></tr>';
+        '<td><button class="btn" data-lot="' + i + '">' + (nPh ? '📷 View' : 'View') + '</button></td></tr>';
     }).join('') : '<tr><td colspan="15" class="empty">' + (D.f.status === 'REJ' ? '✅ No REJ lots in this period. Choose <b>All status</b> to see all lots.' : 'No lots match these filters.') + '</td></tr>') +
     '</table></div>' + (list.length > D.limit ? '<div style="text-align:center;margin-top:10px"><button class="btn" id="more">Show more (' + (list.length - D.limit) + ' more)</button></div>' : '') +
-    '<div class="muted" style="margin-top:8px;font-size:12px">One row per lot (baskets combined; any REJ basket = lot REJ) · showing ' + Math.min(D.limit, list.length) + ' of ' + list.length + ' matching lot(s) · ' + recs.length + ' basket record(s) in period · tap View to see the baskets and NG photos</div></div>' +
+    '<div class="muted" style="margin-top:8px;font-size:12px">One row per lot (baskets combined; any REJ basket = lot REJ) · showing ' + Math.min(D.limit, list.length) + ' of ' + list.length + ' matching lot(s) · ' + recs.length + ' basket record(s) in period · tap View to see the lot and its NG photos</div></div>' +
     (D.data.spec ? '<div class="spec"><b>Porosity spec' + (D.com === 'All' ? '' : ' (' + esc(D.com) + ')') + '</b>\n' + esc(D.data.spec) + '</div>' : '');
 }
 function wireLogs() {
@@ -425,79 +426,66 @@ function wireLogs() {
   const more = $('more'); if (more) more.onclick = () => { D.limit += PAGE; render(); };
 }
 
-// ───────── lot popup: its baskets, each opens the record popup (one basket → straight to it) ─────────
+// ───────── lot popup (Farah 2026-12-09: per lot, no basket list): lot details + NG photos of all its baskets + scrap ─────────
 function openLot(l) {
   if (!l) return;
-  if (l.baskets === 1) return openRec(l.ids[0]);
-  const ngTxt = (yn, n, locs) => yn === 'Yes' ? (Number(n) > 0 ? '<span class="ng">' + esc(n) + ' pc</span>' : 'Class C (acc.)') + ' @ ' + esc(locs) : '<span class="muted">–</span>';
+  const kv = (k, v) => '<div><span>' + k + '</span>' + v + '</div>';
+  const recs = l.recs || [l];
+  // photos first, details after, so the whole lot fits on one screen
   let h = '<button class="btn x" onclick="closeRec()">Close ✕</button>' +
     '<h3>' + esc(l.code) + ' · ' + esc(mcTxt(l.machine)) + ' · ' + esc(l.cavity) + ' · Lot ' + esc(l.lotNo) + ' ' + statusTag(l) + '</h3>' +
-    '<div class="muted">' + fmtD(l.prodDate) + ' · ' + esc(l.shift) + ' · ' + l.baskets + ' baskets · ' + esc(l.qty) + ' pcs · REJ pcs ' + rejPcs(l) + '</div>' +
-    '<div class="tw" style="margin-top:10px"><table><tr><th>Basket</th><th>Qty</th><th>Porosity</th><th>Unmill</th><th>Dimension</th><th>Status</th><th>Scrap</th><th>Verified</th><th></th></tr>' +
-    l.recs.map(r => '<tr><td><b>' + esc(r.lotNo) + '</b></td><td>' + esc(r.qty) + '</td><td>' + ngTxt(r.poro, r.poroQty, r.poroLocs) + '</td><td>' + ngTxt(r.unmill, r.unmillQty, r.unmillLocs) + '</td>' +
-      '<td>' + (r.dim === 'Fail' ? '<span class="ng">Fail</span>' + (r.dimPts ? ' @ ' + esc(r.dimPts) : '') : r.dim === 'Pass' ? 'Pass' : '<span class="muted">–</span>') + '</td>' +
-      '<td>' + statusTag(r) + '</td><td>' + (r.scrapStatus ? '<span class="tag ' + (r.scrapStatus === 'Done' ? 'CLOSED' : 'PEND') + '">' + esc(r.scrapStatus) + '</span>' : '–') + '</td>' +
-      '<td>' + (esc(r.verifiedBy) || '–') + '</td><td><button class="btn" data-rec="' + esc(r.id) + '">' + ((r.poroN || 0) + (r.unmillN || 0) ? '📷 View' : 'View') + '</button></td></tr>').join('') +
-    '</table></div>';
-  D.opening = null;
-  $('recBody').innerHTML = h;
-  $('rec').classList.remove('hidden');
-  document.querySelectorAll('#recBody button[data-rec]').forEach(b => b.onclick = () => openRec(b.dataset.rec));
-}
-
-// ───────── record popup with photos ─────────
-function openRec(id) {
-  const r = D.data.records.find(x => x.id === id); if (!r) return;
-  const kv = (l, v) => '<div><span>' + l + '</span>' + v + '</div>';
-  // photos first, details after, so the whole record fits on one screen
-  let h = '<button class="btn x" onclick="closeRec()">Close ✕</button>' +
-    '<h3>' + esc(r.code) + ' · ' + esc(mcTxt(r.machine)) + ' · ' + esc(r.cavity) + ' ' + statusTag(r) + '</h3>' +
-    '<div class="muted">' + esc(r.model) + ' · Record ' + esc(r.id) + '</div>';
-  const details = '<div class="kv">' + kv('Production date', fmtD(r.prodDate) + ' · ' + esc(r.shift) + (r.late ? ' <span class="late">LATE</span>' : '')) +
-      kv('Lot No / Basket No', esc(r.lotNo) || '–') + kv('Test cut qty', esc(r.qty) + ' pcs') + kv('REJ pcs', rejPcs(r)) +
-      kv('Dimension', r.dim === 'Fail' ? '<span class="ng">Fail</span>' + (r.dimPts ? ' @ ' + esc(r.dimPts) : '') : r.dim === 'Pass' ? 'Pass' : '–') +
-      kv('Operator', esc(r.operatorName)) + kv('Verified by', esc(r.verifiedBy) || '–') + kv('Submitted', esc(r.submittedAt)) +
-      (r.qcDecision ? kv('QC decision', esc(r.qcDecision) + (r.qcReason ? '<div class="muted">' + esc(r.qcReason) + '</div>' : '')) : '') +
-
-      (r.remarks ? kv('Remarks', esc(r.remarks)) : '') + '</div>';
-  const jobs = [];
-  [['poro', 'Porosity', r.poro, r.poroQty, r.poroLocs, r.poroN, r.poroZones, r.poroMap, 'P'],
-   ['unmill', 'Unmill', r.unmill, r.unmillQty, r.unmillLocs, r.unmillN, r.unmillZones, r.unmillMap, 'U']]
-    .forEach(([kind, label, yn, qty, locs, n, zones, hasMap, p]) => {
-      if (yn !== 'Yes') return;
-      const hasZones = (zones || []).some(Boolean);
-      h += '<div class="sec">' + (kind === 'poro' && !(Number(qty) > 0) ? '<b>' + label + ' Class C (acceptable)</b> @ ' : '<b class="ng">' + label + '</b> ' + esc(qty) + ' pc @ ') +
-        locList(locs).map(z => (hasZones ? '<span style="color:' + zoneColor(locs, z) + '">■</span> ' : '') + esc(z)).join(', ') + (hasMap ? '<div class="phs wm" style="grid-template-columns:2fr repeat(' + Math.max(1, Math.ceil((n || 0) / 2)) + ', 1fr)">' : '<div class="phs">');
-      const mapJobs = [];
-      // location map first: big, on the left (tap to zoom); loaded after the photos
-      if (hasMap) { const el = 'im_' + kind + 'Map'; h += '<div class="ph map"><div class="im" id="' + el + '">Loading map…</div>Location map (tap to enlarge)</div>'; mapJobs.push([el, kind + 'Map', 0]); }
-      for (let i = 0; i < (n || 0); i++) {
-        const z = zones && zones[i], col = z ? zoneColor(locs, z) : '';
-        const el = 'im_' + kind + '_' + i;
-        h += '<div class="ph"><div class="im" id="' + el + '"' + (col ? ' style="outline:4px solid ' + col + ';outline-offset:-4px"' : '') + '>Loading photo…</div>' +
-          (z ? '<span style="color:' + col + '">■</span> <b>Zone ' + esc(z) + '</b> · ' : 'Photo ') + p + (i + 1) + '</div>';
-        jobs.push([el, kind, i]);
-      }
-      jobs.push(...mapJobs);
-      h += '</div></div>';
+    '<div class="muted">' + esc(l.model) + '</div>';
+  const details = '<div class="kv">' + kv('Production date', fmtD(l.prodDate) + ' · ' + esc(l.shift) + (l.late ? ' <span class="late">LATE</span>' : '')) +
+      kv('Lot No', esc(l.lotNo) || '–') + kv('Test cut qty', esc(l.qty) + ' pcs') + kv('REJ pcs', rejPcs(l)) +
+      (Number(l.poroQty) > 0 ? kv('Porosity', esc(l.poroQty) + ' pc (' + esc(l.poroPct) + ')') : '') +
+      kv('Dimension', l.dim === 'Fail' ? '<span class="ng">Fail</span>' + (l.dimPts ? ' @ ' + esc(l.dimPts) : '') : l.dim === 'Pass' ? 'Pass' : '–') +
+      kv('Operator', esc(l.operatorName)) + kv('Verified by', esc(l.verifiedBy) || '–') + kv('Submitted', esc(uniq(recs.map(r => r.submittedAt)).join(', '))) +
+      (l.qcDecision ? kv('QC decision', esc(l.qcDecision) + (l.qcReason ? '<div class="muted">' + esc(l.qcReason) + '</div>' : '')) : '') +
+      (l.remarks ? kv('Remarks', esc(l.remarks)) : '') + '</div>';
+  const jobs = [];   // [element id, record id, kind, i]
+  [['poro', 'Porosity', 'poroQty', 'poroLocs', 'poroN', 'poroZones', 'poroMap', 'P'],
+   ['unmill', 'Unmill', 'unmillQty', 'unmillLocs', 'unmillN', 'unmillZones', 'unmillMap', 'U']]
+    .forEach(([kind, label, kQty, kLocs, kN, kZones, kMap, p]) => {
+      const ng = recs.filter(r => r[kind] === 'Yes');
+      if (!ng.length) return;
+      const qty = l[kQty], locs = l[kLocs];
+      h += '<div class="sec">' + (kind === 'poro' && !(Number(qty) > 0) ? '<b>' + label + ' Class C (acceptable)</b> @ ' : '<b class="ng">' + label + '</b> ' + esc(qty) + ' pc' +
+        (kind === 'poro' && l.poroPct ? ' (' + esc(l.poroPct) + ')' : '') + ' @ ') + esc(locs);
+      ng.forEach((r, ri) => {
+        const n = r[kN] || 0, zones = r[kZones], rl = r[kLocs], hasMap = r[kMap];
+        h += hasMap ? '<div class="phs wm" style="grid-template-columns:2fr repeat(' + Math.max(1, Math.ceil(n / 2)) + ', 1fr)">' : '<div class="phs">';
+        const mapJobs = [];
+        if (hasMap) { const el = 'im_' + kind + 'Map_' + ri; h += '<div class="ph map"><div class="im" id="' + el + '">Loading map…</div>Location map (tap to enlarge)</div>'; mapJobs.push([el, r.id, kind + 'Map', 0]); }
+        for (let i = 0; i < n; i++) {
+          const z = zones && zones[i], col = z ? zoneColor(rl, z) : '';
+          const el = 'im_' + kind + '_' + ri + '_' + i;
+          h += '<div class="ph"><div class="im" id="' + el + '"' + (col ? ' style="outline:4px solid ' + col + ';outline-offset:-4px"' : '') + '>Loading photo…</div>' +
+            (z ? '<span style="color:' + col + '">■</span> <b>Zone ' + esc(z) + '</b> · ' : 'Photo ') + p + (i + 1) + '</div>';
+          jobs.push([el, r.id, kind, i]);
+        }
+        jobs.push(...mapJobs);
+        h += '</div>';
+      });
+      h += '</div>';
     });
-  if (!jobs.length) h += '<div class="sec muted">No porosity / unmill NG – no photos for this record.</div>';
-  const MUTED_CLS = 'muted';
-  // scrap form + evidence (REJ close-out)
-  const nF = r.scrapFormN != null ? r.scrapFormN : (r.scrapForm || []).length, nE = r.scrapEvN != null ? r.scrapEvN : (r.scrapEvidence || []).length;
-  if (r.lotStatus === 'REJ' || nF || nE) {
-    h += '<div class="sec"><b>Scrap qty &amp; evidence</b> ' + (r.scrapStatus ? '– ' + esc(r.scrapStatus) : '') +
-      '<div>Scrap Qty: <b>' + (r.scrapQty ? esc(r.scrapQty) + ' pcs' : '–') + '</b></div>' +
-      (r.scrapNoEv ? '<div>Evidence: <b>none – old lot</b></div>' : '') +
-      (nF || nE ? '<div class="phs">' : r.scrapNoEv ? '' : '<div class="' + (typeof MUTED_CLS !== 'undefined' ? MUTED_CLS : 'hint') + '">Not uploaded yet.</div>');
-    [['scrapForm', nF, 'Scrap form'], ['scrapEvidence', nE, 'Evidence']].forEach(([kind, n, label]) => {
+  if (!jobs.length) h += '<div class="sec muted">No porosity / unmill NG – no photos for this lot.</div>';
+  // scrap qty + evidence of the lot (entered once; baskets closed with the lot share the same evidence)
+  const rej = recs.filter(r => r.lotStatus === 'REJ');
+  const ev = rej.filter(r => r.scrapQty !== '' && r.scrapQty != null);
+  const show = (ev.length ? ev : rej).filter(r => (r.scrapFormN || 0) + (r.scrapEvN || 0) > 0).slice(0, ev.length ? ev.length : 1);
+  if (l.lotStatus === 'REJ') {
+    h += '<div class="sec"><b>Scrap qty &amp; evidence</b> ' + (l.scrapStatus ? '– ' + esc(l.scrapStatus) : '') +
+      '<div>Scrap Qty: <b>' + (l.scrapQty !== '' && l.scrapQty != null ? esc(l.scrapQty) + ' pcs' : '–') + '</b></div>' +
+      (rej.some(r => r.scrapNoEv) ? '<div>Evidence: <b>none – old lot</b></div>' : '') +
+      (show.length ? '<div class="phs">' : rej.some(r => r.scrapNoEv) ? '' : '<div class="muted">Not uploaded yet.</div>');
+    show.forEach((r, ri) => [['scrapForm', r.scrapFormN || 0, 'Scrap form'], ['scrapEvidence', r.scrapEvN || 0, 'Evidence']].forEach(([kind, n, label]) => {
       for (let i = 0; i < n; i++) {
-        const el = 'im_' + kind + '_' + i;
+        const el = 'im_' + kind + '_' + ri + '_' + i;
         h += '<div class="ph"><div class="im" id="' + el + '">Loading…</div>' + label + ' ' + (i + 1) + '</div>';
-        jobs.push([el, kind, i]);
+        jobs.push([el, r.id, kind, i]);
       }
-    });
-    h += (nF || nE ? '</div>' : '') + '</div>';
+    }));
+    h += (show.length ? '</div>' : '') + '</div>';
   }
   h += details;
   $('recBody').innerHTML = h;
@@ -508,7 +496,7 @@ function openRec(id) {
   let next = 0;
   const run = () => {
     if (next >= jobs.length || D.opening !== opening) return;
-    const [el, kind, i] = jobs[next++];
+    const [el, id, kind, i] = jobs[next++];
     call('apiDashPhoto', D.key, id, kind, i, true).then(src => {
       const box = $(el); if (!box || D.opening !== opening) return;
       putMedia(box, src, () => call('apiDashPhoto', D.key, id, kind, i));
