@@ -191,7 +191,7 @@ function stats(l) {
 // ── LOT ROWS (Farah 2026-12-09): reports / email / dashboard show ONE ROW PER LOT, not one per basket.
 // A lot = the baskets with the same lot no (part before "/") on the same date / shift / model / MC / cavity.
 // Any REJ basket → whole lot REJ (NO SAMPLE only when every basket is no sample). Qty, NG pcs, REJ pcs and scrap qty are added up
-// (no-sample baskets not counted); locations / fail points / verifier / operator / remarks joined. Lot No shows "6C07MH26 /1,2,3".
+// (no-sample baskets not counted); locations / fail points / verifier / operator / remarks joined. Lot No shows the lot only, e.g. "6C07MH26" (no basket no – Farah 2026-12-09).
 // Each basket stays its own record (QC, scrap, photos, edit): the row keeps them in .recs.
 // KEEP IDENTICAL in Code.gs (lotRows_), Index.html and Dashboard.html (lotRows) – a regression check compares them.
 function lotRows(recs, rejOf) {
@@ -219,10 +219,9 @@ function lotRows(recs, rejOf) {
     const p = ng('poro', 'poroQty', 'poroLocs'), u = ng('unmill', 'unmillQty', 'unmillLocs');
     const lotStatus = status(list.map(r => r.lotStatus));
     const rej = list.filter(r => r.lotStatus === 'REJ'), sq = rej.filter(r => str(r.scrapQty) !== '');
-    const bk = list.map(r => str(r.lotNo).split('/').slice(1).join('/').trim()).filter(Boolean);
     const fail = smp.filter(r => r.dim === 'Fail');
     return Object.assign({}, list[0], {
-      lotNo: x.lot + (bk.length ? ' /' + bk.join(',') : ''), baskets: list.length, recs: list, ids: list.map(r => r.id),
+      lotNo: x.lot, baskets: list.length, recs: list, ids: list.map(r => r.id),
       qty: sum(smp, 'qty'), poro: p.yn, poroQty: p.q, poroLocs: p.at, unmill: u.yn, unmillQty: u.q, unmillLocs: u.at,
       dim: fail.length ? 'Fail' : smp.some(r => r.dim === 'Pass') ? 'Pass' : '', dimPts: locs(fail, 'dimPts'),
       lotStatus: lotStatus, opStatus: status(list.map(r => r.opStatus || r.lotStatus)),
@@ -393,7 +392,7 @@ function logsHtml() {
       opt('lShift', 'Day + Night', ['Day', 'Night'], f.shift) +
       opt('lScrap', 'All scrap status', ['Waiting to scrap', 'Done'], f.scrap || 'All') +
     '</div>' +
-    '<div class="tw"><table><tr>' + th('date', 'Date / Shift') + th('model', 'Model') + th('mc', 'MC') + th('cav', 'Cav') + '<th>Lot No / Basket No</th>' +
+    '<div class="tw"><table><tr>' + th('date', 'Date / Shift') + th('model', 'Model') + th('mc', 'MC') + th('cav', 'Cav') + '<th>Lot No</th>' +
       th('qty', 'Qty') + '<th>Porosity</th><th>Unmill</th><th>Dimension</th>' + th('status', 'Status') + '<th>Scrap</th>' + th('ng', 'REJ pcs') + th('sq', 'Scrap Qty') +
       '<th>Verified</th><th>Operator</th><th></th></tr>' +
     (list.length ? list.slice(0, D.limit).map((r, i) => {
