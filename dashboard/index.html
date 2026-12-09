@@ -174,7 +174,8 @@ const qcChanged = r => !!(r.opStatus && r.opStatus !== r.lotStatus);
 // It is NOT REJ pcs (REJ pcs = NG pcs found in the test cut).
 const hasScrapQty = r => r.lotStatus === 'REJ' && r.scrapQty !== '' && r.scrapQty != null;
 const scrapQty = r => hasScrapQty(r) ? Number(r.scrapQty) || 0 : '';
-const rejPcs = r => { const q = Number(r.qty) || 0; if (qcChanged(r)) return r.lotStatus === 'ACC' ? 0 : q;
+const rejPcs = r => { if (r.rejN != null) return r.rejN;   // lot row (lotRows): its baskets added up
+  const q = Number(r.qty) || 0; if (qcChanged(r)) return r.lotStatus === 'ACC' ? 0 : q;
   return r.dim === 'Fail' ? q : Math.min(q, (Number(r.poroQty) || 0) + (Number(r.unmillQty) || 0)); };
 const statusTag = r => '<span class="tag ' + esc(r.lotStatus) + '">' + esc(r.lotStatus) + '</span>' +
   (qcChanged(r) ? ' <span class="muted" style="font-size:11px" title="' + esc(r.qcReason) + '">QC (was ' + esc(r.opStatus) + ')</span>' : '');
@@ -186,6 +187,52 @@ function stats(l) {
   return { n: l.length, qty, acc: qty - rej, rej, poro, unm, dim, nv: l.filter(r => !r.verifiedBy).length,
     rejRec: l.filter(r => r.lotStatus === 'REJ').length,
     pc: l.filter(r => r.scrapStatus === 'Waiting to scrap').length };   // REJ waiting for scrap form + evidence
+}
+// ── LOT ROWS (Farah 2026-12-09): reports / email / dashboard show ONE ROW PER LOT, not one per basket.
+// A lot = the baskets with the same lot no (part before "/") on the same date / shift / model / MC / cavity.
+// Any REJ basket → whole lot REJ (NO SAMPLE only when every basket is no sample). Qty, NG pcs, REJ pcs and scrap qty are added up
+// (no-sample baskets not counted); locations / fail points / verifier / operator / remarks joined. Lot No shows "6C07MH26 /1,2,3".
+// Each basket stays its own record (QC, scrap, photos, edit): the row keeps them in .recs.
+// KEEP IDENTICAL in Code.gs (lotRows_), Index.html and Dashboard.html (lotRows) – a regression check compares them.
+function lotRows(recs, rejOf) {
+  const nat = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true });
+  const str = v => String(v == null ? '' : v).trim();
+  const uq = (l, k, sep) => [...new Set(l.map(r => str(r[k])).filter(Boolean))].join(sep);
+  const locs = (l, k) => [...new Set([].concat(...l.map(r => str(r[k]).split(',').map(s => s.trim()))).filter(Boolean))].sort(nat).join(', ');
+  const status = l => l.indexOf('REJ') >= 0 ? 'REJ' : l.indexOf('ACC') >= 0 ? 'ACC' : l[0] || '';
+  const g = new Map();
+  (recs || []).forEach(r => {
+    const lot = str(r.lotNo).split('/')[0].trim();
+    const k = [r.commodity, r.prodDate, r.shift, r.code, r.machine, r.cavity, lot].join('\u0001');
+    if (!g.has(k)) g.set(k, { lot: lot, list: [] });
+    g.get(k).list.push(r);
+  });
+  return [...g.values()].map(x => {
+    const list = x.list.sort((a, b) => nat(a.lotNo, b.lotNo));
+    const smp = list.filter(r => r.lotStatus !== 'NO SAMPLE');
+    const sum = (l, k) => l.reduce((a, r) => a + (Number(r[k]) || 0), 0);
+    const ng = (yn, q, at) => {
+      const yes = smp.filter(r => r[yn] === 'Yes'), hit = yes.filter(r => Number(r[q]) > 0);
+      return yes.length ? { yn: 'Yes', q: sum(yes, q), at: locs(hit.length ? hit : yes, at) }
+        : { yn: smp.some(r => r[yn] === 'No') ? 'No' : '', q: 0, at: '' };
+    };
+    const p = ng('poro', 'poroQty', 'poroLocs'), u = ng('unmill', 'unmillQty', 'unmillLocs');
+    const lotStatus = status(list.map(r => r.lotStatus));
+    const rej = list.filter(r => r.lotStatus === 'REJ'), sq = rej.filter(r => str(r.scrapQty) !== '');
+    const bk = list.map(r => str(r.lotNo).split('/').slice(1).join('/').trim()).filter(Boolean);
+    const fail = smp.filter(r => r.dim === 'Fail');
+    return Object.assign({}, list[0], {
+      lotNo: x.lot + (bk.length ? ' /' + bk.join(',') : ''), baskets: list.length, recs: list, ids: list.map(r => r.id),
+      qty: sum(smp, 'qty'), poro: p.yn, poroQty: p.q, poroLocs: p.at, unmill: u.yn, unmillQty: u.q, unmillLocs: u.at,
+      dim: fail.length ? 'Fail' : smp.some(r => r.dim === 'Pass') ? 'Pass' : '', dimPts: locs(fail, 'dimPts'),
+      lotStatus: lotStatus, opStatus: status(list.map(r => r.opStatus || r.lotStatus)),
+      qcDecision: uq(list, 'qcDecision', ' · '), qcReason: uq(list, 'qcReason', ' · '),
+      scrapStatus: rej.some(r => r.scrapStatus === 'Waiting to scrap') ? 'Waiting to scrap' : uq(rej.length ? rej : list, 'scrapStatus', ' / '),
+      scrapQty: sq.length ? sum(sq, 'scrapQty') : '', rejN: list.reduce((a, r) => a + (rejOf ? rejOf(r) : 0), 0),
+      late: list.some(r => r.late), verifiedBy: uq(list, 'verifiedBy', ', '), operatorName: uq(list, 'operatorName', ', '),
+      remarks: uq(list, 'remarks', ' · '), poroN: sum(list, 'poroN'), unmillN: sum(list, 'unmillN')
+    });
+  });
 }
 // zone colours – same rule as the app and the PDF
 const ZONE_COLORS = ['#e00000', '#1f6feb', '#15803d', '#d97706', '#9333ea', '#0891b2', '#db2777', '#4d7c0f'];
@@ -312,13 +359,14 @@ const modelOrder = () => D.data.models.map(m => m.code);
 const mi = c => { const i = modelOrder().indexOf(c); return i < 0 ? 999 : i; };
 
 // ───────── tab 1: inspection logs ─────────
+// Inspection Logs = one row per lot (Farah 2026-12-09); filters work on the lot row, search on any of its baskets
 function filtered() {
   const f = D.f, q = f.q.trim().toLowerCase();
-  return D.data.records.filter(r =>
+  return lotRows(D.data.records, rejPcs).filter(r =>
     (f.status === 'All' || r.lotStatus === f.status) && (f.code === 'All' || r.code === f.code) &&
     (f.mc === 'All' || r.machine === f.mc) && (f.cav === 'All' || r.cavity === f.cav) && (f.shift === 'All' || r.shift === f.shift) &&
     (!f.scrap || f.scrap === 'All' || r.scrapStatus === f.scrap) &&
-    (!q || [r.id, r.code, r.model, r.machine, r.cavity, r.lotNo, r.operatorName, r.remarks].join(' ').toLowerCase().indexOf(q) >= 0));
+    (!q || r.recs.some(b => [b.id, b.code, b.model, b.machine, b.cavity, b.lotNo, b.operatorName, b.remarks].join(' ').toLowerCase().indexOf(q) >= 0)));
 }
 function sorted(list) {
   const { k, dir } = D.sort;
@@ -333,7 +381,7 @@ function logsHtml() {
   const recs = D.data.records, f = D.f;
   const opt = (id, label, vals, cur) => '<select id="' + id + '"><option value="All">' + label + '</option>' +
     vals.map(v => '<option' + (v === cur ? ' selected' : '') + '>' + esc(v) + '</option>').join('') + '</select>';
-  const list = sorted(filtered());
+  const list = D.rows = sorted(filtered());
   const th = (k, l) => '<th class="sort" data-k="' + k + '">' + l + '</th>';
   return '<div class="card">' +
     '<div class="filters">' +
@@ -348,7 +396,7 @@ function logsHtml() {
     '<div class="tw"><table><tr>' + th('date', 'Date / Shift') + th('model', 'Model') + th('mc', 'MC') + th('cav', 'Cav') + '<th>Lot No / Basket No</th>' +
       th('qty', 'Qty') + '<th>Porosity</th><th>Unmill</th><th>Dimension</th>' + th('status', 'Status') + '<th>Scrap</th>' + th('ng', 'REJ pcs') + th('sq', 'Scrap Qty') +
       '<th>Verified</th><th>Operator</th><th></th></tr>' +
-    (list.length ? list.slice(0, D.limit).map(r => {
+    (list.length ? list.slice(0, D.limit).map((r, i) => {
       const ngTxt = (yn, n, locs) => yn === 'Yes' ? (Number(n) > 0 ? '<span class="ng">' + esc(n) + ' pc</span>' : 'Class C (acc.)') + ' @ ' + esc(locs) : '<span class="muted">–</span>';   // poroQty 0 = Micron Class C zone, acceptable
       const nPh = (r.poroN || 0) + (r.unmillN || 0);
       return '<tr><td' + rowMark(r.commodity) + '>' + fmtD(r.prodDate) + (r.late ? ' <span class="late">LATE</span>' : '') + '<div class="muted">' + esc(r.shift) + '</div></td>' +
@@ -361,10 +409,10 @@ function logsHtml() {
         '<td>' + (rejPcs(r) ? '<span class="ng">' + rejPcs(r) + '</span>' : 0) + '</td>' +
         '<td>' + (hasScrapQty(r) ? '<b>' + scrapQty(r) + '</b>' : '<span class="muted">–</span>') + '</td>' +
         '<td>' + (r.verifiedBy ? esc(r.verifiedBy) : '<span class="muted">–</span>') + '</td><td>' + esc(r.operatorName) + '</td>' +
-        '<td><button class="btn" data-id="' + esc(r.id) + '">' + (nPh ? '📷 View' : 'View') + '</button></td></tr>';
-    }).join('') : '<tr><td colspan="15" class="empty">' + (D.f.status === 'REJ' ? '✅ No REJ records in this period. Choose <b>All status</b> to see all records.' : 'No records match these filters.') + '</td></tr>') +
+        '<td><button class="btn" data-lot="' + i + '">' + (nPh ? '📷 View' : 'View') + (r.baskets > 1 ? ' (' + r.baskets + ')' : '') + '</button></td></tr>';
+    }).join('') : '<tr><td colspan="15" class="empty">' + (D.f.status === 'REJ' ? '✅ No REJ lots in this period. Choose <b>All status</b> to see all lots.' : 'No lots match these filters.') + '</td></tr>') +
     '</table></div>' + (list.length > D.limit ? '<div style="text-align:center;margin-top:10px"><button class="btn" id="more">Show more (' + (list.length - D.limit) + ' more)</button></div>' : '') +
-    '<div class="muted" style="margin-top:8px;font-size:12px">Showing ' + Math.min(D.limit, list.length) + ' of ' + list.length + ' matching · ' + recs.length + ' record(s) in period · tap 📷 View to see NG photos</div></div>' +
+    '<div class="muted" style="margin-top:8px;font-size:12px">One row per lot (baskets combined; any REJ basket = lot REJ) · showing ' + Math.min(D.limit, list.length) + ' of ' + list.length + ' matching lot(s) · ' + recs.length + ' basket record(s) in period · tap View to see the baskets and NG photos</div></div>' +
     (D.data.spec ? '<div class="spec"><b>Porosity spec' + (D.com === 'All' ? '' : ' (' + esc(D.com) + ')') + '</b>\n' + esc(D.data.spec) + '</div>' : '');
 }
 function wireLogs() {
@@ -374,8 +422,28 @@ function wireLogs() {
   if (q) q.oninput = () => { D.f.q = q.value; D.limit = PAGE; clearTimeout(q._t); q._t = setTimeout(() => { render(); const n = $('lq'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 350); };
   document.querySelectorAll('th.sort').forEach(t => t.onclick = () => {
     D.sort = { k: t.dataset.k, dir: D.sort.k === t.dataset.k ? -D.sort.dir : 1 }; render(); });
-  document.querySelectorAll('button[data-id]').forEach(b => b.onclick = () => openRec(b.dataset.id));
+  document.querySelectorAll('button[data-lot]').forEach(b => b.onclick = () => openLot(D.rows[+b.dataset.lot]));
   const more = $('more'); if (more) more.onclick = () => { D.limit += PAGE; render(); };
+}
+
+// ───────── lot popup: its baskets, each opens the record popup (one basket → straight to it) ─────────
+function openLot(l) {
+  if (!l) return;
+  if (l.baskets === 1) return openRec(l.ids[0]);
+  const ngTxt = (yn, n, locs) => yn === 'Yes' ? (Number(n) > 0 ? '<span class="ng">' + esc(n) + ' pc</span>' : 'Class C (acc.)') + ' @ ' + esc(locs) : '<span class="muted">–</span>';
+  let h = '<button class="btn x" onclick="closeRec()">Close ✕</button>' +
+    '<h3>' + esc(l.code) + ' · ' + esc(mcTxt(l.machine)) + ' · ' + esc(l.cavity) + ' · Lot ' + esc(l.lotNo) + ' ' + statusTag(l) + '</h3>' +
+    '<div class="muted">' + fmtD(l.prodDate) + ' · ' + esc(l.shift) + ' · ' + l.baskets + ' baskets · ' + esc(l.qty) + ' pcs · REJ pcs ' + rejPcs(l) + '</div>' +
+    '<div class="tw" style="margin-top:10px"><table><tr><th>Basket</th><th>Qty</th><th>Porosity</th><th>Unmill</th><th>Dimension</th><th>Status</th><th>Scrap</th><th>Verified</th><th></th></tr>' +
+    l.recs.map(r => '<tr><td><b>' + esc(r.lotNo) + '</b></td><td>' + esc(r.qty) + '</td><td>' + ngTxt(r.poro, r.poroQty, r.poroLocs) + '</td><td>' + ngTxt(r.unmill, r.unmillQty, r.unmillLocs) + '</td>' +
+      '<td>' + (r.dim === 'Fail' ? '<span class="ng">Fail</span>' + (r.dimPts ? ' @ ' + esc(r.dimPts) : '') : r.dim === 'Pass' ? 'Pass' : '<span class="muted">–</span>') + '</td>' +
+      '<td>' + statusTag(r) + '</td><td>' + (r.scrapStatus ? '<span class="tag ' + (r.scrapStatus === 'Done' ? 'CLOSED' : 'PEND') + '">' + esc(r.scrapStatus) + '</span>' : '–') + '</td>' +
+      '<td>' + (esc(r.verifiedBy) || '–') + '</td><td><button class="btn" data-rec="' + esc(r.id) + '">' + ((r.poroN || 0) + (r.unmillN || 0) ? '📷 View' : 'View') + '</button></td></tr>').join('') +
+    '</table></div>';
+  D.opening = null;
+  $('recBody').innerHTML = h;
+  $('rec').classList.remove('hidden');
+  document.querySelectorAll('#recBody button[data-rec]').forEach(b => b.onclick = () => openRec(b.dataset.rec));
 }
 
 // ───────── record popup with photos ─────────
