@@ -186,7 +186,7 @@ function stats(l) {
   const rej = l.reduce((a, r) => a + rejPcs(r), 0), dim = l.filter(r => r.dim === 'Fail').length;
   return { n: l.length, qty, acc: qty - rej, rej, poro, unm, dim, nv: l.filter(r => !r.verifiedBy).length,
     rejRec: l.filter(r => r.lotStatus === 'REJ').length,
-    pc: l.filter(r => r.scrapStatus === 'Waiting to scrap').length };   // REJ waiting for scrap form + evidence
+    pc: l.filter(r => r.scrapStatus === 'Waiting to block').length };   // REJ waiting for the block evidence
 }
 // ── LOT ROWS (Farah 2026-12-09): reports / email / dashboard show ONE ROW PER LOT, not one per basket.
 // A lot = the baskets with the same lot no (part before "/") on the same date / shift / model / MC / cavity.
@@ -227,7 +227,7 @@ function lotRows(recs, rejOf) {
       dim: fail.length ? 'Fail' : smp.some(r => r.dim === 'Pass') ? 'Pass' : '', dimPts: locs(fail, 'dimPts'),
       lotStatus: lotStatus, opStatus: status(list.map(r => r.opStatus || r.lotStatus)),
       qcDecision: uq(list, 'qcDecision', ' · '), qcReason: uq(list, 'qcReason', ' · '),
-      scrapStatus: rej.some(r => r.scrapStatus === 'Waiting to scrap') ? 'Waiting to scrap' : uq(rej.length ? rej : list, 'scrapStatus', ' / '),
+      scrapStatus: rej.some(r => r.scrapStatus === 'Waiting to block') ? 'Waiting to block' : uq(rej.length ? rej : list, 'scrapStatus', ' / '),
       scrapQty: sq.length ? sum(sq, 'scrapQty') : '', rejN: list.reduce((a, r) => a + (rejOf ? rejOf(r) : 0), 0),
       late: list.some(r => r.late), verifiedBy: uq(list, 'verifiedBy', ', '), operatorName: uq(list, 'operatorName', ', '),
       remarks: uq(list, 'remarks', ' · '), poroN: sum(list, 'poroN'), unmillN: sum(list, 'unmillN')
@@ -342,9 +342,9 @@ function render() {
     k('Porosity NG', pct(s.poro, s.qty), s.poro + ' pcs', s.poro ? 'bad' : '') +
     k('Unmill NG', pct(s.unm, s.qty), s.unm + ' pcs', s.unm ? 'bad' : '') +
     k('Dimension NG', pct(s.dim, s.n), s.dim + ' fail record(s)', s.dim ? 'bad' : '') +
-    k('Waiting to scrap', s.pc, 'of ' + s.rejRec + ' REJ record(s)', s.pc ? 'warn' : 'good');
+    k('Waiting to block', s.pc, 'of ' + s.rejRec + ' REJ record(s)', s.pc ? 'warn' : 'good');
 
-  const tabs = [['logs', 'Inspection Logs (' + d.records.length + ')'], ['ana', 'Defect & Cavity Analytics'], ['mc', 'Machine Summary'], ['scrap', 'Scrap Summary']];
+  const tabs = [['logs', 'Inspection Logs (' + d.records.length + ')'], ['ana', 'Defect & Cavity Analytics'], ['mc', 'Machine Summary'], ['scrap', 'Block Summary']];
   $('tabs').innerHTML = tabs.map(([t, l]) => '<button class="tab' + (D.tab === t ? ' on' : '') + '" data-t="' + t + '">' + esc(l) + '</button>').join('');
   $('tabs').querySelectorAll('.tab').forEach(b => b.onclick = () => { D.tab = b.dataset.t; render(); });
   $('tabBody').innerHTML = (d.records.length ? comLegend() : '') + (!d.records.length ? '<div class="card empty">No test cut records for this period.</div>'
@@ -373,7 +373,7 @@ function sorted(list) {
   const key = {
     date: r => r.prodDate + (r.shift === 'Day' ? '0' : '1') + String(mi(r.code)).padStart(3, '0') + r.machine + r.cavity,
     model: r => String(mi(r.code)).padStart(3, '0') + r.code, mc: r => r.machine + r.cavity, cav: r => r.cavity + ' ' + r.machine, qty: r => String(Number(r.qty) || 0).padStart(6, '0'),
-    status: r => r.lotStatus, ng: r => String(rejPcs(r)).padStart(6, '0'), sq: r => hasScrapQty(r) ? String(scrapQty(r)).padStart(6, '0') : ''
+    status: r => r.lotStatus, ng: r => String(rejPcs(r)).padStart(6, '0')
   }[k];
   return list.slice().sort((a, b) => dir * nat(key(a), key(b)));
 }
@@ -391,10 +391,10 @@ function logsHtml() {
       opt('lMc', 'All machines', uniq(recs.map(r => r.machine)).sort(nat), f.mc) +
       opt('lCav', 'All cavities', uniq(recs.map(r => r.cavity)).sort(nat), f.cav) +
       opt('lShift', 'Day + Night', ['Day', 'Night'], f.shift) +
-      opt('lScrap', 'All scrap status', ['Waiting to scrap', 'Done'], f.scrap || 'All') +
+      opt('lScrap', 'All block status', ['Waiting to block', 'Blocked', 'Done'], f.scrap || 'All') +
     '</div>' +
     '<div class="tw"><table><tr>' + th('date', 'Date / Shift') + th('model', 'Model') + th('mc', 'MC') + th('cav', 'Cav') + '<th>Lot No</th>' +
-      th('qty', 'Qty') + '<th>Porosity</th><th>Unmill</th><th>Dimension</th>' + th('status', 'Status') + '<th>Scrap</th>' + th('ng', 'REJ pcs') + th('sq', 'Scrap Qty') +
+      th('qty', 'Qty') + '<th>Porosity</th><th>Unmill</th><th>Dimension</th>' + th('status', 'Status') + '<th>Block</th>' + th('ng', 'REJ pcs') +
       '<th>Verified</th><th>Operator</th><th></th></tr>' +
     (list.length ? list.slice(0, D.limit).map((r, i) => {
       const ngTxt = (yn, n, locs) => yn === 'Yes' ? (Number(n) > 0 ? '<span class="ng">' + esc(n) + ' pc</span>' : 'Class C (acc.)') + ' @ ' + esc(locs) : '<span class="muted">–</span>';   // poroQty 0 = Micron Class C zone, acceptable
@@ -405,12 +405,11 @@ function logsHtml() {
         '<td>' + ngTxt(r.unmill, r.unmillQty, r.unmillLocs) + '</td>' +
         '<td>' + (r.dim === 'Fail' ? '<span class="ng">Fail</span>' + (r.dimPts ? ' @ ' + esc(r.dimPts) : '') : r.dim === 'Pass' ? 'Pass' : '<span class="muted">–</span>') + '</td>' +
         '<td>' + statusTag(r) + '</td>' +
-        '<td>' + (r.scrapStatus ? '<span class="tag ' + (r.scrapStatus === 'Done' ? 'CLOSED' : 'PEND') + '">' + esc(r.scrapStatus) + '</span>' : '<span class="muted">–</span>') + '</td>' +
+        '<td>' + (r.scrapStatus ? '<span class="tag ' + (r.scrapStatus !== 'Waiting to block' ? 'CLOSED' : 'PEND') + '">' + esc(r.scrapStatus) + '</span>' : '<span class="muted">–</span>') + '</td>' +
         '<td>' + (rejPcs(r) ? '<span class="ng">' + rejPcs(r) + '</span>' : 0) + '</td>' +
-        '<td>' + (hasScrapQty(r) ? '<b>' + scrapQty(r) + '</b>' : '<span class="muted">–</span>') + '</td>' +
         '<td>' + (r.verifiedBy ? esc(r.verifiedBy) : '<span class="muted">–</span>') + '</td><td>' + esc(r.operatorName) + '</td>' +
         '<td><button class="btn" data-lot="' + i + '">' + (nPh ? '📷 View' : 'View') + '</button></td></tr>';
-    }).join('') : '<tr><td colspan="15" class="empty">' + (D.f.status === 'REJ' ? '✅ No REJ lots in this period. Choose <b>All status</b> to see all lots.' : 'No lots match these filters.') + '</td></tr>') +
+    }).join('') : '<tr><td colspan="14" class="empty">' + (D.f.status === 'REJ' ? '✅ No REJ lots in this period. Choose <b>All status</b> to see all lots.' : 'No lots match these filters.') + '</td></tr>') +
     '</table></div>' + (list.length > D.limit ? '<div style="text-align:center;margin-top:10px"><button class="btn" id="more">Show more (' + (list.length - D.limit) + ' more)</button></div>' : '') +
     '<div class="muted" style="margin-top:8px;font-size:12px">One row per lot (baskets combined; any REJ basket = lot REJ) · showing ' + Math.min(D.limit, list.length) + ' of ' + list.length + ' matching lot(s) · ' + recs.length + ' basket record(s) in period · tap View to see the lot and its NG photos</div></div>' +
     (D.data.spec ? '<div class="spec"><b>Porosity spec' + (D.com === 'All' ? '' : ' (' + esc(D.com) + ')') + '</b>\n' + esc(D.data.spec) + '</div>' : '');
@@ -426,7 +425,7 @@ function wireLogs() {
   const more = $('more'); if (more) more.onclick = () => { D.limit += PAGE; render(); };
 }
 
-// ───────── lot popup (Farah 2026-12-09: per lot, no basket list): lot details + NG photos of all its baskets + scrap ─────────
+// ───────── lot popup (Farah 2026-12-09: per lot, no basket list): lot details + NG photos of all its baskets + block evidence ─────────
 function openLot(l) {
   if (!l) return;
   const kv = (k, v) => '<div><span>' + k + '</span>' + v + '</div>';
@@ -469,16 +468,15 @@ function openLot(l) {
       h += '</div>';
     });
   if (!jobs.length) h += '<div class="sec muted">No porosity / unmill NG – no photos for this lot.</div>';
-  // scrap qty + evidence of the lot (entered once; baskets closed with the lot share the same evidence)
+  // block evidence of the lot (uploaded once; baskets closed with the lot share the same evidence → shown once)
   const rej = recs.filter(r => r.lotStatus === 'REJ');
-  const ev = rej.filter(r => r.scrapQty !== '' && r.scrapQty != null);
-  const show = (ev.length ? ev : rej).filter(r => (r.scrapFormN || 0) + (r.scrapEvN || 0) > 0).slice(0, ev.length ? ev.length : 1);
+  const show = rej.filter(r => (r.scrapFormN || 0) + (r.scrapEvN || 0) > 0).slice(0, 1);
   if (l.lotStatus === 'REJ') {
-    h += '<div class="sec"><b>Scrap qty &amp; evidence</b> ' + (l.scrapStatus ? '– ' + esc(l.scrapStatus) : '') +
-      '<div>Scrap Qty: <b>' + (l.scrapQty !== '' && l.scrapQty != null ? esc(l.scrapQty) + ' pcs' : '–') + '</b></div>' +
+    h += '<div class="sec"><b>Block evidence</b> ' + (l.scrapStatus ? '– ' + esc(l.scrapStatus) : '') +
+      (l.scrapQty !== '' && l.scrapQty != null ? '<div>Scrap Qty (old): <b>' + esc(l.scrapQty) + ' pcs</b></div>' : '') +
       (rej.some(r => r.scrapNoEv) ? '<div>Evidence: <b>none – old lot</b></div>' : '') +
       (show.length ? '<div class="phs">' : rej.some(r => r.scrapNoEv) ? '' : '<div class="muted">Not uploaded yet.</div>');
-    show.forEach((r, ri) => [['scrapForm', r.scrapFormN || 0, 'Scrap form'], ['scrapEvidence', r.scrapEvN || 0, 'Evidence']].forEach(([kind, n, label]) => {
+    show.forEach((r, ri) => [['scrapForm', r.scrapFormN || 0, 'Scrap form'], ['scrapEvidence', r.scrapEvN || 0, 'Block evidence']].forEach(([kind, n, label]) => {
       for (let i = 0; i < n; i++) {
         const el = 'im_' + kind + '_' + ri + '_' + i;
         h += '<div class="ph"><div class="im" id="' + el + '">Loading…</div>' + label + ' ' + (i + 1) + '</div>';
@@ -639,58 +637,33 @@ function machineHtml() {
     '</table></div></div>';
   return filter + tonnageHtml(recs) + '<div class="mcards">' + cards + '</div>' + table;
 }
-// ───────── tab 4: scrap summary (2026-12-02) ─────────
-// REJ records only. REJ pcs = NG pcs found in the test cut; Scrap Qty = pcs the operator scrapped (entered in My records).
+// ───────── tab 4: block summary (2026-12-10: test cut after the oven → an NG lot is BLOCKED, not scrapped) ─────────
+// REJ lots (one row per lot, as the Inspection Logs). Waiting to block = block evidence not uploaded yet.
 function scrapHtml() {
-  const rej = D.data.records.filter(r => r.lotStatus === 'REJ');
-  if (!rej.length) return '<div class="card empty">✅ No REJ records in this period – nothing to scrap.</div>';
-  const sq = l => l.reduce((a, r) => a + (hasScrapQty(r) ? scrapQty(r) : 0), 0);
+  const lots = lotRows(D.data.records, rejPcs).filter(r => r.lotStatus === 'REJ');
+  if (!lots.length) return '<div class="card empty">✅ No REJ lots in this period – nothing to block.</div>';
   const rp = l => l.reduce((a, r) => a + rejPcs(r), 0);
-  const done = rej.filter(r => r.scrapStatus === 'Done').length, wait = rej.length - done;
-  const noQty = rej.filter(r => !hasScrapQty(r)).length;
+  const wait = lots.filter(r => r.scrapStatus === 'Waiting to block').length, blocked = lots.filter(r => r.scrapStatus === 'Blocked').length;
   const k = (l, v, sub, cls) => '<div class="kpi ' + (cls || '') + '"><div class="l">' + l + '</div><div class="v">' + v + '</div><div class="s">' + sub + '</div></div>';
   const tiles = '<div class="kpis">' +
-    k('REJ records', rej.length, rp(rej) + ' REJ pcs') +
-    k('Scrap Qty', sq(rej), 'pcs scrapped (entered)', sq(rej) ? 'bad' : '') +
-    k('Scrap done', done, 'qty + evidence in', 'good') +
-    k('Waiting to scrap', wait, 'of ' + rej.length + ' REJ record(s)', wait ? 'warn' : 'good') +
-    k('Scrap Qty not entered', noQty, 'REJ record(s) without a qty', noQty ? 'warn' : '') + '</div>';
-
-  // daily trend: Scrap Qty per production date (all days of the period, 0 shown as a stub)
-  let trend;
-  if (D.data.from !== D.data.to) {
-    const days = [];
-    for (let d = D.data.from; d <= D.data.to; d = addDays(d, 1)) days.push(d);
-    const byDay = {};
-    rej.forEach(r => (byDay[r.prodDate] = byDay[r.prodDate] || []).push(r));
-    const pts = days.map(d => { const l = byDay[d] || []; return { d, v: sq(l), n: l.length, rp: rp(l), w: l.filter(r => r.scrapStatus !== 'Done').length }; });
-    const max = Math.max(1, ...pts.map(p => p.v));
-    trend = '<div class="card"><h2>Daily Scrap Qty trend <small>pcs scrapped per production date (REJ records)</small></h2>' +
-      '<div class="cols">' + pts.map(p => '<div class="c" title="' + fmtD(p.d) + ': Scrap Qty ' + p.v + ' pcs · ' + p.n + ' REJ record(s), ' + p.rp + ' REJ pcs' +
-        (p.w ? ' · ' + p.w + ' waiting to scrap' : '') + '"><span class="p">' + (p.v || '') + '</span><div class="b" style="height:' + Math.max(p.v ? 3 : 1, p.v / max * 100) + '%;' +
-        (p.v ? '' : 'background:var(--line)') + '"></div></div>').join('') + '</div>' +
-      '<div class="xl">' + pts.map((p, i) => '<span>' + (pts.length <= 14 || i % Math.ceil(pts.length / 12) === 0 ? fmtD(p.d).slice(0, 6) : '') + '</span>').join('') + '</div></div>';
-  } else trend = '<div class="card muted">Choose <b>7 days</b> or longer to see the daily Scrap Qty trend.</div>';
-
-  // by model / by machine (Scrap Qty pcs)
-  const group = key => { const g = {}; rej.forEach(r => (g[key(r)] = g[key(r)] || []).push(r)); return g; };
+    k('REJ lots', lots.length, rp(lots) + ' REJ pcs') +
+    k('Blocked', blocked, 'block evidence in', 'good') +
+    k('Waiting to block', wait, 'of ' + lots.length + ' REJ lot(s)', wait ? 'warn' : 'good') + '</div>';
+  const group = key => { const g = {}; lots.forEach(r => (g[key(r)] = g[key(r)] || []).push(r)); return g; };
   const byCode = group(r => r.code), byMc = group(r => r.machine);
-  const barCard = (title, g, order, label, pre) => '<div class="card"><h2>' + title + ' <small>Scrap Qty (pcs)</small></h2>' +
-    bars(order(Object.keys(g)).map(x => ({ l: label(x), pre: pre ? pre(x) : '', title: label(x) + ': ' + g[x].length + ' REJ record(s), ' + rp(g[x]) + ' REJ pcs', v: sq(g[x]),
-      t: sq(g[x]) + ' pcs' })), 'var(--ng)') + '</div>';
+  const barCard = (title, g, order, label, pre) => '<div class="card"><h2>' + title + ' <small>REJ lots</small></h2>' +
+    bars(order(Object.keys(g)).map(x => ({ l: label(x), pre: pre ? pre(x) : '', title: label(x) + ': ' + g[x].length + ' REJ lot(s), ' + rp(g[x]) + ' REJ pcs', v: g[x].length,
+      t: g[x].length + ' lot(s)' })), 'var(--ng)') + '</div>';
   const charts = '<div class="grid">' +
     barCard('By model', byCode, ks => ks.sort((a, b) => mi(a) - mi(b) || nat(a, b)), x => x, x => cdot(byCode[x][0].commodity)) +
     barCard('By machine', byMc, ks => ks.sort(nat), x => mcTxt(x), x => cdots(byMc[x])) + '</div>';
-
-  // record list: waiting first, then newest
-  const list = rej.slice().sort((a, b) => (a.scrapStatus === 'Done') - (b.scrapStatus === 'Done') || nat(b.prodDate, a.prodDate) || nat(a.machine, b.machine));
-  const table = '<div class="card"><h2>REJ records <small>waiting to scrap first</small></h2><div class="tw"><table><tr>' +
-    ['Date / Shift', 'Model', 'MC', 'Cav', 'Lot No / Basket No', 'Qty', 'REJ pcs', 'Scrap Qty', 'Scrap', 'Operator'].map(x => '<th>' + x + '</th>').join('') + '</tr>' +
+  const list = lots.slice().sort((a, b) => (b.scrapStatus === 'Waiting to block') - (a.scrapStatus === 'Waiting to block') || nat(b.prodDate, a.prodDate) || nat(a.machine, b.machine));
+  const table = '<div class="card"><h2>REJ lots <small>waiting to block first</small></h2><div class="tw"><table><tr>' +
+    ['Date / Shift', 'Model', 'MC', 'Cav', 'Lot No', 'Qty', 'REJ pcs', 'Block', 'Operator'].map(x => '<th>' + x + '</th>').join('') + '</tr>' +
     list.map(r => '<tr><td' + rowMark(r.commodity) + '>' + fmtD(r.prodDate) + '<div class="muted">' + esc(r.shift) + '</div></td><td>' + cdot(r.commodity) + '<b>' + esc(r.code) + '</b></td><td>' + esc(mcTxt(r.machine)) +
-      '</td><td>' + esc(r.cavity) + '</td><td>' + esc(r.lotNo) + '</td><td>' + esc(r.qty) + '</td><td><span class="ng">' + rejPcs(r) + '</span></td><td>' +
-      (hasScrapQty(r) ? '<b>' + scrapQty(r) + '</b>' : '<span class="muted">–</span>') + '</td><td><span class="tag ' + (r.scrapStatus === 'Done' ? 'CLOSED' : 'PEND') + '">' +
-      esc(r.scrapStatus || 'Waiting to scrap') + '</span></td><td>' + esc(r.operatorName) + '</td></tr>').join('') + '</table></div></div>';
-  return tiles + trend + '<div style="height:14px"></div>' + charts + '<div style="height:14px"></div>' + table;
+      '</td><td>' + esc(r.cavity) + '</td><td>' + esc(r.lotNo) + '</td><td>' + esc(r.qty) + '</td><td><span class="ng">' + rejPcs(r) + '</span></td><td><span class="tag ' + (r.scrapStatus !== 'Waiting to block' ? 'CLOSED' : 'PEND') + '">' +
+      esc(r.scrapStatus || 'Waiting to block') + '</span></td><td>' + esc(r.operatorName) + '</td></tr>').join('') + '</table></div></div>';
+  return tiles + '<div style="height:14px"></div>' + charts + '<div style="height:14px"></div>' + table;
 }
 /** Results by machine tonnage (boss, 2026-11-25): tonnage comes from block + MC (app Settings MC_TONNAGE). */
 /**
