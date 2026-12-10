@@ -474,8 +474,9 @@ function openLot(l) {
   if (l.lotStatus === 'REJ') {
     h += '<div class="sec"><b>Block evidence</b> ' + (l.scrapStatus ? '– ' + esc(l.scrapStatus) : '') +
       (l.scrapQty !== '' && l.scrapQty != null ? '<div>Scrap Qty (old): <b>' + esc(l.scrapQty) + ' pcs</b></div>' : '') +
+      (rej.some(r => r.scrapAuto) ? '<div>🔒 <b>Blocked automatically in the traceability system</b> (' + esc(rej.find(r => r.scrapAuto).scrapAuto.replace(/^AUTO – blocked in traceability\s*/, '')) + ')</div>' : '') +
       (rej.some(r => r.scrapNoEv) ? '<div>Evidence: <b>none – old lot</b></div>' : '') +
-      (show.length ? '<div class="phs">' : rej.some(r => r.scrapNoEv) ? '' : '<div class="muted">Not uploaded yet.</div>');
+      (show.length ? '<div class="phs">' : rej.some(r => r.scrapNoEv || r.scrapAuto) ? '' : '<div class="muted">Not uploaded yet.</div>');
     show.forEach((r, ri) => [['scrapForm', r.scrapFormN || 0, 'Scrap form'], ['scrapEvidence', r.scrapEvN || 0, 'Block evidence']].forEach(([kind, n, label]) => {
       for (let i = 0; i < n; i++) {
         const el = 'im_' + kind + '_' + ri + '_' + i;
