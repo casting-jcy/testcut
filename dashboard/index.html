@@ -230,9 +230,15 @@ function lotRows(recs, rejOf) {
       scrapStatus: rej.some(r => r.scrapStatus === 'Waiting to block') ? 'Waiting to block' : uq(rej.length ? rej : list, 'scrapStatus', ' / '),
       scrapQty: sq.length ? sum(sq, 'scrapQty') : '', rejN: list.reduce((a, r) => a + (rejOf ? rejOf(r) : 0), 0),
       late: list.some(r => r.late), verifiedBy: uq(list, 'verifiedBy', ', '), operatorName: uq(list, 'operatorName', ', '),
-      remarks: uq(list, 'remarks', ' · '), poroN: sum(list, 'poroN'), unmillN: sum(list, 'unmillN')
+      remarks: uq(list, 'remarks', ' · '), poroN: sum(list, 'poroN'), unmillN: sum(list, 'unmillN'),
+      blockBy: uq(rej, 'blockBy', ' / '), traceFail: rej.some(r => r.traceFail)   // Blocked · Auto / Manual; auto block failed
     });
   });
+}
+/** Block status text: "Blocked · Auto" (traceability auto block) / "Blocked · Manual" (evidence uploaded) / "Waiting to block · auto block failed". */
+function blockLabel(r) {
+  const s = r.scrapStatus || '';
+  return s + (s === 'Blocked' && r.blockBy ? ' · ' + r.blockBy : '') + (s === 'Waiting to block' && r.traceFail ? ' · auto block failed' : '');
 }
 // zone colours – same rule as the app and the PDF
 const ZONE_COLORS = ['#e00000', '#1f6feb', '#15803d', '#d97706', '#9333ea', '#0891b2', '#db2777', '#4d7c0f'];
@@ -405,7 +411,7 @@ function logsHtml() {
         '<td>' + ngTxt(r.unmill, r.unmillQty, r.unmillLocs) + '</td>' +
         '<td>' + (r.dim === 'Fail' ? '<span class="ng">Fail</span>' + (r.dimPts ? ' @ ' + esc(r.dimPts) : '') : r.dim === 'Pass' ? 'Pass' : '<span class="muted">–</span>') + '</td>' +
         '<td>' + statusTag(r) + '</td>' +
-        '<td>' + (r.scrapStatus ? '<span class="tag ' + (r.scrapStatus !== 'Waiting to block' ? 'CLOSED' : 'PEND') + '">' + esc(r.scrapStatus) + '</span>' : '<span class="muted">–</span>') + '</td>' +
+        '<td>' + (r.scrapStatus ? '<span class="tag ' + (r.scrapStatus !== 'Waiting to block' ? 'CLOSED' : 'PEND') + '">' + esc(blockLabel(r)) + '</span>' : '<span class="muted">–</span>') + '</td>' +
         '<td>' + (rejPcs(r) ? '<span class="ng">' + rejPcs(r) + '</span>' : 0) + '</td>' +
         '<td>' + (r.verifiedBy ? esc(r.verifiedBy) : '<span class="muted">–</span>') + '</td><td>' + esc(r.operatorName) + '</td>' +
         '<td><button class="btn" data-lot="' + i + '">' + (nPh ? '📷 View' : 'View') + '</button></td></tr>';
@@ -663,7 +669,7 @@ function scrapHtml() {
     ['Date / Shift', 'Model', 'MC', 'Cav', 'Lot No', 'Qty', 'REJ pcs', 'Block', 'Operator'].map(x => '<th>' + x + '</th>').join('') + '</tr>' +
     list.map(r => '<tr><td' + rowMark(r.commodity) + '>' + fmtD(r.prodDate) + '<div class="muted">' + esc(r.shift) + '</div></td><td>' + cdot(r.commodity) + '<b>' + esc(r.code) + '</b></td><td>' + esc(mcTxt(r.machine)) +
       '</td><td>' + esc(r.cavity) + '</td><td>' + esc(r.lotNo) + '</td><td>' + esc(r.qty) + '</td><td><span class="ng">' + rejPcs(r) + '</span></td><td><span class="tag ' + (r.scrapStatus !== 'Waiting to block' ? 'CLOSED' : 'PEND') + '">' +
-      esc(r.scrapStatus || 'Waiting to block') + '</span></td><td>' + esc(r.operatorName) + '</td></tr>').join('') + '</table></div></div>';
+      esc(blockLabel(r) || 'Waiting to block') + '</span></td><td>' + esc(r.operatorName) + '</td></tr>').join('') + '</table></div></div>';
   return tiles + '<div style="height:14px"></div>' + charts + '<div style="height:14px"></div>' + table;
 }
 /** Results by machine tonnage (boss, 2026-11-25): tonnage comes from block + MC (app Settings MC_TONNAGE). */
